@@ -1,0 +1,48 @@
+{
+  "original_images": {
+    "test": 117,
+    "valid": 237,
+    "train": 2483
+  },
+  "removed_no_box": {
+    "test": 10,
+    "valid": 9,
+    "train": 113
+  },
+  "removed_similar": {
+    "valid": 47,
+    "train": 819
+  },
+  "final_images": {
+    "test": 107,
+    "valid": 181,
+    "train": 1551
+  },
+  "final_boxes": {
+    "test": {
+      "fresh_apple": 17,
+      "fresh_banana": 28,
+      "fresh_orange": 11,
+      "rotten_apple": 26,
+      "rotten_banana": 42,
+      "rotten_orange": 17
+    },
+    "valid": {
+      "fresh_apple": 24,
+      "fresh_banana": 44,
+      "fresh_orange": 33,
+      "rotten_apple": 38,
+      "rotten_banana": 84,
+      "rotten_orange": 32
+    },
+    "train": {
+      "fresh_apple": 171,
+      "fresh_banana": 573,
+      "fresh_orange": 285,
+      "rotten_apple": 318,
+      "rotten_banana": 897,
+      "rotten_orange": 351
+    }
+  },
+  "train_original_photos": 517
+}
