@@ -5,6 +5,23 @@
 ## 目標
 上傳一張蘋果、香蕉或柳橙的照片，系統會框出水果，並判斷是新鮮還是腐爛。
 
+![介面畫面](docs/ui.jpg)
+
+## 安裝和執行
+需要先安裝 Python 3.10 以上。
+
+1. 下載這個倉庫，在資料夾裡開啟終端機
+2. 安裝套件：`python -m pip install -r requirements.txt`
+3. 開啟介面：`python app.py`，瀏覽器會自動打開 http://127.0.0.1:7860
+
+如果 Windows 打 `python` 沒有反應，把 `python` 換成 `py`。
+不需要顯示卡，也不用下載資料集，訓練好的模型已經在 `weights/`。
+
+## 介面怎麼用
+1. 上傳照片、用攝影機拍照，或點下方的範例照片
+2. 選模型和拍照條件；「變暗、模糊、雜訊」是把照片處理過再偵測，用來看模型穩不穩定
+3. 按「開始偵測」，右邊會顯示框好的照片，以及新鮮和腐爛各有幾個
+
 ## 製作步驟
 - [x] 1. 訂出專題目標和步驟
 - [x] 2. 整理資料集
@@ -62,3 +79,16 @@
 最常見的錯誤是多框香蕉，因為香蕉常常整串疊在一起，混淆矩陣在 `results/confusion_matrix.png`。
 
 執行：`python evaluate.py`，再執行 `python plot_results.py`
+
+## 檔案說明
+| 檔案 | 用途 |
+|---|---|
+| `app.py` | 網頁介面 |
+| `image_ops.py` | 變暗、模糊、雜訊 |
+| `prepare_data.py` | 整理資料集 |
+| `train.py` | 訓練模型 |
+| `evaluate.py` | 測試模型 |
+| `plot_results.py` | 畫測試結果的圖 |
+| `weights/` | 訓練好的模型 |
+| `examples/` | 範例照片，取自上面的 Roboflow 資料集（CC BY 4.0） |
+| `results/` | 訓練紀錄和測試結果 |
