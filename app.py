@@ -6,10 +6,16 @@ from pathlib import Path
 
 import cv2
 import gradio as gr
+import numpy as np
 from ultralytics import YOLO
 
+from image_ops import add_noise, blur, darken
+
 HERE = Path(__file__).parent
-MODEL = YOLO(HERE / "weights/yolov8s_robust.pt")
+MODELS = {
+    "加強版（訓練時加入變暗、模糊、雜訊）": YOLO(HERE / "weights/yolov8s_robust.pt"),
+    "原本的 YOLOv8s": YOLO(HERE / "weights/yolov8s.pt"),
+}
 NAMES = {
     "fresh_apple": "新鮮蘋果", "fresh_banana": "新鮮香蕉", "fresh_orange": "新鮮柳橙",
     "rotten_apple": "腐爛蘋果", "rotten_banana": "腐爛香蕉", "rotten_orange": "腐爛柳橙",
@@ -18,9 +24,20 @@ GREEN, RED = (40, 160, 40), (40, 40, 210)  # OpenCV 的顏色順序是 BGR
 
 
 def resize(img, size=640):
-    """長邊縮放到 640，和訓練時的大小一致。"""
+    """長邊縮放到 640，讓模糊和雜訊的強度和測試時一致。"""
     scale = size / max(img.shape[:2])
     return cv2.resize(img, None, fx=scale, fy=scale)
+
+
+def change_photo(img, condition):
+    """模擬拍照條件不好，強度和 evaluate.py 的測試相同。"""
+    if condition == "變暗":
+        return darken(img, 0.25)
+    if condition == "模糊":
+        return blur(img, 6)
+    if condition == "雜訊":
+        return add_noise(img, 50, np.random.default_rng(42))
+    return img
 
 
 def draw(img, boxes):
@@ -37,11 +54,12 @@ def draw(img, boxes):
     return out
 
 
-def detect(photo):
+def detect(photo, model_name, condition, conf):
     if photo is None:
         raise gr.Error("請先上傳一張照片")
     img = resize(cv2.cvtColor(photo, cv2.COLOR_RGB2BGR))
-    result = MODEL.predict(img, conf=0.25, imgsz=640, verbose=False)[0]
+    img = change_photo(img, condition)
+    result = MODELS[model_name].predict(img, conf=conf, imgsz=640, verbose=False)[0]
 
     boxes = [(result.names[int(b.cls)], float(b.conf), [int(v) for v in b.xyxy[0]])
              for b in result.boxes]
@@ -49,7 +67,7 @@ def detect(photo):
     if boxes:
         summary = f"### 找到 {len(boxes)} 個水果：新鮮 {fresh} 個，腐爛 {len(boxes) - fresh} 個"
     else:
-        summary = "### 沒有找到水果"
+        summary = "### 沒有找到水果，可以把信心分數門檻調低再試一次"
     table = [[NAMES[name], f"{score:.2f}"] for name, score, _ in boxes]
     return cv2.cvtColor(draw(img, boxes), cv2.COLOR_BGR2RGB), summary, table
 
@@ -59,6 +77,9 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
     with gr.Row():
         with gr.Column():
             photo = gr.Image(label="照片", type="numpy", sources=["upload", "webcam"], height=360)
+            model_name = gr.Radio(list(MODELS), value=list(MODELS)[0], label="模型")
+            condition = gr.Radio(["原圖", "變暗", "模糊", "雜訊"], value="原圖", label="模擬拍照條件")
+            conf = gr.Slider(0.05, 0.95, value=0.25, step=0.05, label="信心分數門檻")
             button = gr.Button("開始偵測", variant="primary")
         with gr.Column():
             gr.Markdown("偵測結果（綠框：新鮮，紅框：腐爛）")
@@ -66,7 +87,7 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
             summary = gr.Markdown()
             table = gr.Dataframe(headers=["類別", "信心分數"], label="每個水果的結果", interactive=False)
     gr.Examples([str(p) for p in sorted((HERE / "examples").glob("*.jpg"))], inputs=photo, label="範例照片")
-    button.click(detect, photo, [output, summary, table])
+    button.click(detect, [photo, model_name, condition, conf], [output, summary, table])
 
 if __name__ == "__main__":
     demo.launch(server_name="127.0.0.1", inbrowser=True)
