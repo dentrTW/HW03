@@ -8,14 +8,30 @@
 ![介面畫面](docs/ui.jpg)
 
 ## 安裝和執行
-需要先安裝 Python 3.10 以上。
+不需要顯示卡，也不用下載資料集，訓練好的模型已經在 `weights/`。以下以 Windows 為例。
 
-1. 下載這個倉庫，在資料夾裡開啟終端機
-2. 安裝套件：`python -m pip install -r requirements.txt`
-3. 開啟介面：`python app.py`，瀏覽器會自動打開 http://127.0.0.1:7860
+### 1. 安裝 Python
+需要 Python 3.10 以上，可以從 https://www.python.org/downloads/ 下載。已經有的話可以跳過。
 
-如果 Windows 打 `python` 沒有反應，把 `python` 換成 `py`。
-不需要顯示卡，也不用下載資料集，訓練好的模型已經在 `weights/`。
+### 2. 下載專案
+在這個頁面上方按綠色的 **Code** → **Download ZIP**，下載後解壓縮。
+
+### 3. 在專案資料夾開啟終端機
+打開解壓縮後的資料夾，要能直接看到 `app.py`。點一下檔案總管上方的網址列，輸入 `powershell`，按 Enter。
+
+### 4. 安裝套件（只有第一次需要）
+```
+py -m pip install -r requirements.txt
+```
+檔案比較大，需要等幾分鐘。
+
+### 5. 開啟介面
+```
+py app.py
+```
+瀏覽器會自動打開。如果沒有，自己在瀏覽器輸入 http://127.0.0.1:7860
+
+之後要再使用，只要做第 3 步和第 5 步。Mac 或 Linux 請把 `py` 換成 `python3`。
 
 ## 介面怎麼用
 啟動後，終端機會顯示 `Running on local URL: http://127.0.0.1:7860`。使用時不要關掉終端機，要結束就按 `Ctrl + C`。
