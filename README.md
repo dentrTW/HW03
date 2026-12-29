@@ -16,25 +16,22 @@
 ### 2. 下載專案
 在這個頁面上方按綠色的 **Code** → **Download ZIP**，下載後解壓縮。
 
-### 3. 在專案資料夾開啟終端機
-打開解壓縮後的資料夾，要能直接看到 `app.py`。點一下檔案總管上方的網址列，輸入 `powershell`，按 Enter。
+### 3. 開啟介面
+打開解壓縮後的資料夾，在 **`start.bat`** 上點兩下，瀏覽器會自動打開介面。
 
-### 4. 安裝套件（只有第一次需要）
-```
-py -m pip install -r requirements.txt
-```
-檔案比較大，需要等幾分鐘。
+第一次會自動安裝需要的套件，要等幾分鐘。如果 Windows 跳出安全性提醒，可以先用記事本打開 `start.bat` 看內容，再決定要不要執行。
+瀏覽器沒有自動打開的話，自己輸入 http://127.0.0.1:7860
 
-### 5. 開啟介面
+### 用指令開啟（Mac、Linux，或 `start.bat` 不能用時）
+在有 `app.py` 的資料夾開啟終端機，執行：
 ```
-py app.py
+python -m pip install -r requirements.txt
+python app.py
 ```
-瀏覽器會自動打開。如果沒有，自己在瀏覽器輸入 http://127.0.0.1:7860
-
-之後要再使用，只要做第 3 步和第 5 步。Mac 或 Linux 請把 `py` 換成 `python3`。
+Windows 打 `python` 沒有反應時，把 `python` 換成 `py`；Mac 或 Linux 換成 `python3`。
 
 ## 介面怎麼用
-啟動後，終端機會顯示 `Running on local URL: http://127.0.0.1:7860`。使用時不要關掉終端機，要結束就按 `Ctrl + C`。
+啟動後，終端機會顯示 `Running on local URL: http://127.0.0.1:7860`。使用時不要關掉這個視窗，用完直接關掉就會停止。
 
 1. **放照片**：上傳照片、用攝影機拍照，或點最下面的範例照片
 2. **選模型**：預設是「加強版」，也可以換成「原本的 YOLOv8s」比較
@@ -123,6 +120,7 @@ py app.py
 ## 檔案說明
 | 檔案 | 用途 |
 |---|---|
+| `start.bat` | 點兩下開啟介面（Windows） |
 | `app.py` | 網頁介面 |
 | `image_ops.py` | 變暗、模糊、雜訊 |
 | `prepare_data.py` | 整理資料集 |
