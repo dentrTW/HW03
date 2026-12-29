@@ -6,5 +6,7 @@ data/
 dataset*/
 runs/
 
-# 模型權重
+# 模型權重：只上傳網頁介面會用到的兩個
 *.pt
+!weights/yolov8s.pt
+!weights/yolov8s_robust.pt
