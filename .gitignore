@@ -1,0 +1,10 @@
+# Python 暫存檔
+__pycache__/
+
+# 資料集和訓練輸出檔案太大，不上傳
+data/
+dataset*/
+runs/
+
+# 模型權重
+*.pt
