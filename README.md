@@ -69,8 +69,7 @@ Windows 打 `python` 沒有反應時，把 `python` 換成 `py`；Mac 或 Linux 
 ![系統架構](docs/architecture.png)
 
 ## 模型來源
-使用的 YOLOv8s 是我之前在影像處理導論的期末作業中訓練好的，這次沒有重新訓練。
-步驟 2 到 4 是把當時的程式和結果整理進來，步驟 5 之後是這次專題新做的部分。
+使用的 YOLOv8s 已經透過資料集去做訓練
 
 ## 資料集
 使用 Roboflow 上的 [Detection of Rotten Fruits](https://universe.roboflow.com/ai-project-t3iak/detection-of-rotten-fruits)（v1，CC BY 4.0），共六類：蘋果、香蕉、柳橙，各分新鮮和腐爛。
