@@ -3,6 +3,7 @@
 執行：python app.py，再用瀏覽器打開 http://127.0.0.1:7860
 """
 from pathlib import Path
+import time
 
 import cv2
 import gradio as gr
@@ -56,38 +57,48 @@ def draw(img, boxes):
 
 def detect(photo, model_name, condition, conf):
     if photo is None:
-        raise gr.Error("請先上傳一張照片")
+        return None, "請先上傳圖片或點選下方範例圖片", []
     img = resize(cv2.cvtColor(photo, cv2.COLOR_RGB2BGR))
     img = change_photo(img, condition)
-    result = MODELS[model_name].predict(img, conf=conf, imgsz=640, verbose=False)[0]
+
+    t0 = time.perf_counter()
+    # 加入 iou=0.45 抑制同一根香蕉的重複/局部重疊框
+    result = MODELS[model_name].predict(img, conf=conf, iou=0.45, imgsz=640, verbose=False)[0]
+    elapsed_ms = (time.perf_counter() - t0) * 1000
 
     boxes = [(result.names[int(b.cls)], float(b.conf), [int(v) for v in b.xyxy[0]])
              for b in result.boxes]
     fresh = sum(name.startswith("fresh") for name, _, _ in boxes)
     if boxes:
-        summary = f"### 找到 {len(boxes)} 個水果：新鮮 {fresh} 個，腐爛 {len(boxes) - fresh} 個"
+        summary = f"### 找到 {len(boxes)} 個水果：新鮮 {fresh} 個，腐爛 {len(boxes) - fresh} 個（耗時 {elapsed_ms:.1f} ms）"
     else:
-        summary = "### 沒有找到水果，可以把信心分數門檻調低再試一次"
+        summary = f"### 沒有找到水果，可以把信心分數門檻調低再試一次（耗時 {elapsed_ms:.1f} ms）"
     table = [[NAMES[name], f"{score:.2f}"] for name, score, _ in boxes]
     return cv2.cvtColor(draw(img, boxes), cv2.COLOR_BGR2RGB), summary, table
 
 
 with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as demo:
-    gr.Markdown("# 水果新鮮度偵測系統\n上傳蘋果、香蕉或柳橙的照片，系統會框出水果，並判斷新鮮或腐爛。")
+    gr.Markdown("# 水果新鮮度偵測系統\n上傳蘋果、香蕉或柳橙的照片，系統會自動框出水果，並判斷新鮮或腐爛。")
     with gr.Row():
         with gr.Column():
             photo = gr.Image(label="照片", type="numpy", sources=["upload", "webcam"], height=360)
             model_name = gr.Radio(list(MODELS), value=list(MODELS)[0], label="模型")
             condition = gr.Radio(["原圖", "變暗", "模糊", "雜訊"], value="原圖", label="模擬拍照條件")
-            conf = gr.Slider(0.05, 0.95, value=0.25, step=0.05, label="信心分數門檻")
-            button = gr.Button("開始偵測", variant="primary")
+            conf = gr.Slider(0.05, 0.95, value=0.45, step=0.05, label="信心分數門檻")
         with gr.Column():
             gr.Markdown("偵測結果（綠框：新鮮，紅框：腐爛）")
             output = gr.Image(show_label=False, height=360)
             summary = gr.Markdown()
             table = gr.Dataframe(headers=["類別", "信心分數"], label="每個水果的結果", interactive=False)
     gr.Examples([str(p) for p in sorted((HERE / "examples").glob("*.jpg"))], inputs=photo, label="範例照片")
-    button.click(detect, [photo, model_name, condition, conf], [output, summary, table])
+
+    inputs = [photo, model_name, condition, conf]
+    outputs = [output, summary, table]
+
+    photo.change(detect, inputs, outputs)
+    model_name.change(detect, inputs, outputs)
+    condition.change(detect, inputs, outputs)
+    conf.release(detect, inputs, outputs)
 
 if __name__ == "__main__":
     demo.launch(server_name="127.0.0.1", inbrowser=True)
