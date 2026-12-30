@@ -1,3 +1,5 @@
 ultralytics
 gradio
 matplotlib
+opencv-python
+numpy

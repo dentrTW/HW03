@@ -5,12 +5,22 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
 from ultralytics import YOLO
 
 from image_ops import add_noise, blur, darken
 
 DATA, TMP, OUT = Path("dataset"), Path("dataset_test_variants"), Path("results")
 CONDITIONS = ["clean", "dark", "blur", "noise"]
+DEVICE = 0 if torch.cuda.is_available() else "cpu"
+
+
+def resolve_weights(model_name):
+    """優先讀取訓練輸出 runs/，找不到時改讀專案內附的 weights/。"""
+    for candidate in (Path(f"runs/{model_name}/weights/best.pt"), Path(f"weights/{model_name}.pt")):
+        if candidate.exists():
+            return candidate
+    return None
 
 
 def make_variants():
@@ -34,8 +44,11 @@ def make_variants():
 
 
 def evaluate(model_name, condition):
-    model = YOLO(f"runs/{model_name}/weights/best.pt")
-    m = model.val(data=str(TMP / f"{condition}.yaml"), imgsz=640, batch=8, device=0,
+    weights = resolve_weights(model_name)
+    if weights is None:
+        raise FileNotFoundError(f"找不到 {model_name} 的權重檔（runs/ 與 weights/ 皆不存在）")
+    model = YOLO(weights)
+    m = model.val(data=str(TMP / f"{condition}.yaml"), imgsz=640, batch=8, device=DEVICE,
                   workers=0, verbose=False, plots=False,
                   project=str(Path("runs").resolve()),
                   name=f"test_{model_name}_{condition}", exist_ok=True)
@@ -46,11 +59,12 @@ def evaluate(model_name, condition):
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     make_variants()
-    results = {
-        "yolov5n": {"clean": evaluate("yolov5n", "clean")},
-        "yolov8s": {c: evaluate("yolov8s", c) for c in CONDITIONS},
-        "yolov8s_robust": {c: evaluate("yolov8s_robust", c) for c in CONDITIONS},
-    }
+    results = {}
+    if resolve_weights("yolov5n") is not None:
+        results["yolov5n"] = {"clean": evaluate("yolov5n", "clean")}
+    for model_name in ("yolov8s", "yolov8s_robust"):
+        if resolve_weights(model_name) is not None:
+            results[model_name] = {c: evaluate(model_name, c) for c in CONDITIONS}
     (OUT / "test_results.json").write_text(json.dumps(results, indent=2))
     for model, tests in results.items():
         for c, r in tests.items():

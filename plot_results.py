@@ -9,7 +9,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from ultralytics import YOLO
 
-plt.rcParams["font.family"] = "Microsoft JhengHei"
+plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
 OUT, TEST = Path("results"), Path("dataset_test_variants")
 NAMES = ["新鮮蘋果", "新鮮香蕉", "新鮮柳橙", "腐爛蘋果", "腐爛香蕉", "腐爛柳橙", "背景"]
 
@@ -72,7 +73,10 @@ fig.tight_layout()
 fig.savefig(OUT / "conditions.png", dpi=150)
 
 # 混淆矩陣
-cm = confusion(YOLO("runs/yolov8s_robust/weights/best.pt"))
+robust_weights = Path("runs/yolov8s_robust/weights/best.pt")
+if not robust_weights.exists():
+    robust_weights = Path("weights/yolov8s_robust.pt")
+cm = confusion(YOLO(robust_weights))
 fig, ax = plt.subplots(figsize=(6, 4.7))
 ax.imshow(cm, cmap="Blues")
 for i, j in zip(*np.nonzero(cm)):

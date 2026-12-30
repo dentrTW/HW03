@@ -7,6 +7,7 @@ yolov8s_robust ：同樣是 YOLOv8s，但訓練照片加入變暗、模糊、雜
 import argparse
 from pathlib import Path
 
+import torch
 from ultralytics import YOLO
 
 RUNS = {
@@ -16,9 +17,11 @@ RUNS = {
 }
 
 if __name__ == "__main__":
+    default_device = 0 if torch.cuda.is_available() else "cpu"
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=RUNS, help="只訓練其中一個")
     ap.add_argument("--epochs", type=int, default=30)
+    ap.add_argument("--device", default=default_device, help="推論/訓練裝置（預設自動偵測 GPU 或 CPU）")
     args = ap.parse_args()
 
     for name, (weights, data) in RUNS.items():
@@ -32,6 +35,6 @@ if __name__ == "__main__":
             imgsz=640,
             degrees=15,           # 隨機旋轉 ±15 度
             hsv_v=0.4,            # 隨機改變亮度
-            seed=42, workers=4, device=0, cache="ram",
+            seed=42, workers=4, device=args.device, cache="ram",
             project=str(Path("runs").resolve()), name=name, exist_ok=True,
         )
