@@ -3,3 +3,4 @@ gradio
 matplotlib
 opencv-python
 numpy
+pillow
