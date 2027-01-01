@@ -1,0 +1,159 @@
+{
+  "baseline_params": {
+    "conf": 0.25,
+    "nms_iou": 0.7
+  },
+  "tuned_params": {
+    "conf": 0.55,
+    "nms_iou": 0.55
+  },
+  "eval_iou_thresh": 0.5,
+  "total_failure_images_baseline": 34,
+  "totals_baseline": {
+    "fp": 49,
+    "fn": 5,
+    "cls": 5,
+    "banana_fp": 43
+  },
+  "totals_tuned": {
+    "fp": 23,
+    "fn": 9,
+    "cls": 3,
+    "banana_fp": 23
+  },
+  "cases": [
+    {
+      "image_id": "test_0092",
+      "image_path": "results/failure_cases/test_0092_compare.jpg",
+      "error_types": [
+        "FP",
+        "FN"
+      ],
+      "base_fp": 5,
+      "base_fn": 1,
+      "base_cls": 0,
+      "base_banana_fp": 5,
+      "tuned_fp": 3,
+      "tuned_fn": 1,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 3,
+      "note": "多框減少 2 個"
+    },
+    {
+      "image_id": "test_0095",
+      "image_path": "results/failure_cases/test_0095_compare.jpg",
+      "error_types": [
+        "FP"
+      ],
+      "base_fp": 4,
+      "base_fn": 0,
+      "base_cls": 0,
+      "base_banana_fp": 4,
+      "tuned_fp": 2,
+      "tuned_fn": 0,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 2,
+      "note": "多框減少 2 個"
+    },
+    {
+      "image_id": "test_0080",
+      "image_path": "results/failure_cases/test_0080_compare.jpg",
+      "error_types": [
+        "FP"
+      ],
+      "base_fp": 4,
+      "base_fn": 0,
+      "base_cls": 0,
+      "base_banana_fp": 4,
+      "tuned_fp": 3,
+      "tuned_fn": 0,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 3,
+      "note": "多框減少 1 個"
+    },
+    {
+      "image_id": "test_0090",
+      "image_path": "results/failure_cases/test_0090_compare.jpg",
+      "error_types": [
+        "FP"
+      ],
+      "base_fp": 3,
+      "base_fn": 0,
+      "base_cls": 0,
+      "base_banana_fp": 3,
+      "tuned_fp": 2,
+      "tuned_fn": 0,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 2,
+      "note": "多框減少 1 個"
+    },
+    {
+      "image_id": "test_0011",
+      "image_path": "results/failure_cases/test_0011_compare.jpg",
+      "error_types": [
+        "FP",
+        "CLS"
+      ],
+      "base_fp": 1,
+      "base_fn": 0,
+      "base_cls": 1,
+      "base_banana_fp": 0,
+      "tuned_fp": 0,
+      "tuned_fn": 0,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 0,
+      "note": "多框減少 1 個、類別誤判減少 1 個"
+    },
+    {
+      "image_id": "test_0037",
+      "image_path": "results/failure_cases/test_0037_compare.jpg",
+      "error_types": [
+        "FP",
+        "CLS"
+      ],
+      "base_fp": 1,
+      "base_fn": 0,
+      "base_cls": 1,
+      "base_banana_fp": 0,
+      "tuned_fp": 0,
+      "tuned_fn": 1,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 0,
+      "note": "多框減少 1 個、漏框增加 1 個、類別誤判減少 1 個"
+    },
+    {
+      "image_id": "test_0076",
+      "image_path": "results/failure_cases/test_0076_compare.jpg",
+      "error_types": [
+        "FP",
+        "FN"
+      ],
+      "base_fp": 2,
+      "base_fn": 2,
+      "base_cls": 0,
+      "base_banana_fp": 2,
+      "tuned_fp": 2,
+      "tuned_fn": 2,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 2,
+      "note": "調參前後錯誤數相同"
+    },
+    {
+      "image_id": "test_0093",
+      "image_path": "results/failure_cases/test_0093_compare.jpg",
+      "error_types": [
+        "FP",
+        "FN"
+      ],
+      "base_fp": 3,
+      "base_fn": 1,
+      "base_cls": 0,
+      "base_banana_fp": 3,
+      "tuned_fp": 2,
+      "tuned_fn": 1,
+      "tuned_cls": 0,
+      "tuned_banana_fp": 2,
+      "note": "多框減少 1 個"
+    }
+  ]
+}
