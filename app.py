@@ -6,6 +6,7 @@ import csv
 import json
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import cv2
@@ -33,6 +34,7 @@ MODEL_SPECS = {
 ROBUST_KEY = "加強版 YOLOv8s（抗變暗／模糊／雜訊）"
 BASE_KEY = "一般版 YOLOv8s（僅原圖訓練）"
 ALL_CONDITIONS = ["原圖", "變暗", "模糊", "雜訊"]
+FAILURE_FILTER_OPTIONS = ["全部", "多框 (FP)", "漏框 (FN)", "類別混淆 (CLS)"]
 
 _MODEL_CACHE: dict[str, YOLO] = {}
 
@@ -48,6 +50,17 @@ GREEN, RED = (40, 160, 40), (40, 40, 210)  # OpenCV 的顏色順序是 BGR
 EXAMPLE_IMAGES = [str(p) for p in sorted((HERE / "examples").glob("*.jpg"))]
 
 
+def imread_unicode(path: str | Path) -> np.ndarray | None:
+    """安全讀取影像，支援 Windows 含中文字元之路徑。"""
+    file_path = Path(path)
+    if not file_path.exists():
+        return None
+    data = np.fromfile(str(file_path), dtype=np.uint8)
+    if data.size == 0:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_COLOR)
+
+
 def _load_cjk_font(size: int = 18):
     """尋找系統內建中文字型，讓偵測框可直接顯示中文標籤；找不到時回傳 None 退回英文。"""
     candidates = [
@@ -57,6 +70,7 @@ def _load_cjk_font(size: int = 18):
         Path("/System/Library/Fonts/PingFang.ttc"),
         Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
         Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc"),
+        Path("/usr/share/fonts/NotoSansCJK-Regular.ttc"),
     ]
     for font_path in candidates:
         if font_path.exists():
@@ -272,7 +286,7 @@ def batch_detect(files, model_name, condition, conf, iou, intensity):
 
     for file_item in files:
         file_path = Path(file_item if isinstance(file_item, str) else file_item.name)
-        raw = cv2.imread(str(file_path))
+        raw = imread_unicode(file_path)
         if raw is None:
             continue
         img = change_photo(resize(raw), condition, intensity)
@@ -315,7 +329,7 @@ def batch_detect(files, model_name, condition, conf, iou, intensity):
         f"- {advice}"
     )
 
-    csv_file = Path(tempfile.gettempdir()) / f"fruit_freshness_report_{int(time.time())}.csv"
+    csv_file = Path(tempfile.gettempdir()) / f"fruit_freshness_report_{int(time.time())}_{uuid.uuid4().hex[:8]}.csv"
     with csv_file.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow(["檔案名稱", "編號", "類別", "狀態", "信心分數", "單張耗時(ms)"])
@@ -324,36 +338,112 @@ def batch_detect(files, model_name, condition, conf, iou, intensity):
     return summary, gallery_items, rows, str(csv_file)
 
 
+def _read_json(rel_path: str) -> dict:
+    path = HERE / rel_path
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def load_benchmark_rows() -> list[list[str]]:
     """讀取 results/test_results.json 整理成表格顯示在說明分頁。"""
-    path = HERE / "results/test_results.json"
-    if not path.exists():
+    data = _read_json("results/test_results.json")
+    if not data:
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
     cond_names = {"clean": "原圖", "dark": "變暗", "blur": "模糊", "noise": "雜訊"}
     model_labels = {
-        "yolov5n": "YOLOv5n（對照組）",
+        "yolov5n": "YOLOv5n（yolov5nu 對照組）",
         "yolov8s": "一般版 YOLOv8s",
         "yolov8s_robust": "加強版 YOLOv8s",
     }
     rows = []
     for m_key, conds in data.items():
         for c_key, metrics in conds.items():
+            p, r = metrics["precision"], metrics["recall"]
+            f1 = (2 * p * r / (p + r)) if (p + r) > 0 else 0.0
             rows.append([
                 model_labels.get(m_key, m_key),
                 cond_names.get(c_key, c_key),
-                f"{metrics['precision']:.3f}",
-                f"{metrics['recall']:.3f}",
+                f"{p:.3f}",
+                f"{r:.3f}",
+                f"{f1:.3f}",
                 f"{metrics['mAP50']:.3f}",
                 f"{metrics['mAP50_95']:.3f}",
             ])
     return rows
 
 
+def build_model_diff_md() -> str:
+    """從 results/test_results.json 與 results/dataset_report.json 動態產生模型差異說明。"""
+    scores = _read_json("results/test_results.json")
+    ds = _read_json("results/dataset_report.json")
+
+    train_imgs = ds.get("final_images", {}).get("train")
+    orig_photos = ds.get("train_original_photos")
+    if train_imgs and orig_photos:
+        train_desc = f"{orig_photos:,} 張獨立原圖擴增之 {train_imgs:,} 張影像"
+    elif train_imgs:
+        train_desc = f"{train_imgs:,} 張訓練影像"
+    else:
+        train_desc = "乾淨原始訓練影像"
+
+    base = scores.get("yolov8s", {})
+    robust = scores.get("yolov8s_robust", {})
+
+    def fmt_map(d: dict, cond: str) -> str:
+        val = d.get(cond, {}).get("mAP50")
+        return f"{val:.3f}" if val is not None else "N/A"
+
+    clean_diff = ""
+    if "clean" in base and "clean" in robust:
+        delta = base["clean"]["mAP50"] - robust["clean"]["mAP50"]
+        if delta > 0:
+            clean_diff = f"（略高 {delta:.3f}）"
+        elif delta < 0:
+            clean_diff = f"（略低 {-delta:.3f}）"
+
+    noise_recall = base.get("noise", {}).get("recall")
+    noise_note = f"（幾乎失效，Recall 僅 {noise_recall * 100:.1f}%）" if noise_recall is not None else ""
+
+    mean_row = ""
+    if all(c in base for c in ("clean", "dark", "blur", "noise")) and all(c in robust for c in ("clean", "dark", "blur", "noise")):
+        b_vals = [base[c]["mAP50"] for c in ("clean", "dark", "blur", "noise")]
+        r_vals = [robust[c]["mAP50"] for c in ("clean", "dark", "blur", "noise")]
+        mean_row = (
+            f"| **四條件平均 ± 標準差（mAP50）** "
+            f"| {np.mean(b_vals):.3f} ± {np.std(b_vals, ddof=1):.3f} "
+            f"| **{np.mean(r_vals):.3f} ± {np.std(r_vals, ddof=1):.3f}** |\n"
+        )
+
+    return (
+        "### 加強版 vs 一般版差在哪裡？\n\n"
+        "兩個模型都使用**完全相同的網路架構（YOLOv8s）與訓練參數**"
+        "（COCO 預訓練權重、AdamW、訓練 30 輪、圖片大小 640），唯一差別在於**訓練資料有沒有加入惡劣拍照條件（資料增強）**：\n\n"
+        "| 項目 | 一般版 YOLOv8s（`yolov8s.pt`） | 加強版 YOLOv8s（`yolov8s_robust.pt`） |\n"
+        "|---|---|---|\n"
+        f"| **訓練資料** | 僅使用乾淨影像（{train_desc}） | 訓練時對變化版影像隨機加上**變暗（0.2–0.6x）**、**高斯模糊（σ 2–7）**、**高斯雜訊（σ 20–60）** |\n"
+        f"| **原圖表現（mAP50）** | **{fmt_map(base, 'clean')}**{clean_diff} | **{fmt_map(robust, 'clean')}**（幾乎持平） |\n"
+        f"| **變暗表現（mAP50）** | {fmt_map(base, 'dark')} | **{fmt_map(robust, 'dark')}** |\n"
+        f"| **模糊表現（mAP50）** | {fmt_map(base, 'blur')}（明顯下降） | **{fmt_map(robust, 'blur')}**（維持高水準） |\n"
+        f"| **雜訊表現（mAP50）** | **{fmt_map(base, 'noise')}**{noise_note} | **{fmt_map(robust, 'noise')}**（穩定辨識） |\n"
+        f"{mean_row}"
+        "| **適合情境** | 光線充足、畫面非常清晰的理想拍攝環境 | 真實現場／手機隨手拍、暗光、手震失焦或高 ISO 雜訊環境（**系統預設**） |\n"
+    )
+
+
+def load_test_image_count_label() -> str:
+    ds = _read_json("results/dataset_report.json")
+    n_test = ds.get("final_images", {}).get("test")
+    return f"{n_test:,} 張未參與訓練之照片" if n_test else "測試集照片"
+
+
 def build_training_curves_figure():
     """從 results/training_log_*.csv 繪製三個模型的驗證集訓練曲線。"""
     logs = [
-        ("YOLOv5n（對照組）", HERE / "results/training_log_yolov5n.csv", "#94A3B8", "--"),
+        ("YOLOv5n（yolov5nu 對照組）", HERE / "results/training_log_yolov5n.csv", "#94A3B8", "--"),
         ("一般版 YOLOv8s", HERE / "results/training_log_yolov8s.csv", "#3B82F6", "-"),
         ("加強版 YOLOv8s", HERE / "results/training_log_yolov8s_robust.csv", "#10B981", "-"),
     ]
@@ -390,14 +480,18 @@ def build_training_curves_figure():
 
 
 def build_dataset_distribution_figure():
-    """從 results/dataset_report.json 繪製六類水果標註框分布圖。"""
-    path = HERE / "results/dataset_report.json"
-    if not path.exists():
-        return None
-    report = json.loads(path.read_text(encoding="utf-8"))
+    """從 results/dataset_report.json 動態繪製六類水果標註框分布圖。"""
+    report = _read_json("results/dataset_report.json")
     final_boxes = report.get("final_boxes", {})
     if not final_boxes:
         return None
+
+    final_images = report.get("final_images", {})
+    orig_train = report.get("train_original_photos")
+    n_train = final_images.get("train", 0)
+    n_val = final_images.get("valid", 0)
+    n_test = final_images.get("test", 0)
+    train_label = f"訓練集 ({n_train:,} 張 / {orig_train:,} 原圖)" if orig_train else f"訓練集 ({n_train:,} 張)"
 
     keys = list(NAMES.keys())
     labels = [NAMES[k] for k in keys]
@@ -406,9 +500,9 @@ def build_dataset_distribution_figure():
 
     fig, ax = plt.subplots(figsize=(9.5, 3.6))
     for offset, split, title, color in (
-        (-width, "train", "訓練集 (1,551 張)", "#1B8A7A"),
-        (0.0, "valid", "驗證集 (181 張)", "#3B82F6"),
-        (width, "test", "測試集 (107 張)", "#F59E0B"),
+        (-width, "train", train_label, "#1B8A7A"),
+        (0.0, "valid", f"驗證集 ({n_val:,} 張)", "#3B82F6"),
+        (width, "test", f"測試集 ({n_test:,} 張)", "#F59E0B"),
     ):
         counts = [final_boxes.get(split, {}).get(k, 0) for k in keys]
         bars = ax.bar(x + offset, counts, width, label=title, color=color)
@@ -423,20 +517,137 @@ def build_dataset_distribution_figure():
     return fig
 
 
-MODEL_DIFF_MD = """
-### 加強版 vs 一般版差在哪裡？
+def load_nms_grid_data():
+    """讀取 results/nms_grid_results.json，整理香蕉多框 NMS／信心門檻網格調參摘要與明細表。"""
+    data = _read_json("results/nms_grid_results.json")
+    records = data.get("records", [])
+    if not records:
+        msg = (
+            "尚未產生香蕉 NMS／信心門檻網格調參數據。"
+            "請先於專案資料夾執行 `python evaluate.py --only-grid` 與 `python plot_results.py`。"
+        )
+        return msg, [], None
 
-兩個模型都使用**完全相同的網路架構（YOLOv8s）與訓練參數**（COCO 預訓練權重、訓練 30 輪、圖片大小 640），唯一差別在於**訓練資料有沒有加入惡劣拍照條件（資料增強）**：
+    base = data.get("baseline", records[0])
+    best_b = data.get("best_banana", records[0])
+    best_o = data.get("best_overall", records[0])
 
-| 項目 | 一般版 YOLOv8s（`yolov8s.pt`） | 加強版 YOLOv8s（`yolov8s_robust.pt`） |
-|---|---|---|
-| **訓練資料** | 僅使用乾淨的原始水果照片（1,551 張） | 訓練時對變化版照片隨機加上**變暗（0.2–0.6x）**、**高斯模糊（σ 2–7）**、**高斯雜訊（σ 20–60）** |
-| **原圖表現（mAP50）** | **0.917**（略高 0.008） | **0.909**（幾乎持平） |
-| **變暗表現（mAP50）** | 0.893 | **0.901** |
-| **模糊表現（mAP50）** | 0.811（明顯下降） | **0.917**（維持高水準） |
-| **雜訊表現（mAP50）** | **0.054**（幾乎失效，Recall 僅 18.4%） | **0.906**（穩定辨識） |
-| **適合情境** | 光線充足、畫面非常清晰的理想拍攝環境 | 真實現場／手機隨手拍、暗光、手震失焦或高 ISO 雜訊環境（**系統預設**） |
-"""
+    fp_drop = base["banana_fp_bg"] - best_b["banana_fp_bg"]
+    fp_drop_pct = (fp_drop / base["banana_fp_bg"] * 100) if base["banana_fp_bg"] > 0 else 0.0
+
+    summary = (
+        f"針對混淆矩陣中香蕉佔比最高的背景多框問題，於原圖測試集（{data.get('num_images', '?')} 張）"
+        f"執行 **信心門檻 × NMS IoU** 網格搜尋（共 {len(records)} 組）：\n\n"
+        f"- **混淆矩陣基準**（`conf={base['conf']:.2f}, NMS IoU={base['nms_iou']:.2f}`）："
+        f"香蕉多框 **{base['banana_fp_bg']}** 個（佔全體多框 {base['banana_fp_share'] * 100:.1f}%）、"
+        f"香蕉 F1 = **{base['banana_f1']:.3f}**、整體 F1 = **{base['f1']:.3f}**\n"
+        f"- **最佳香蕉 F1 組合**（`conf={best_b['conf']:.2f}, NMS IoU={best_b['nms_iou']:.2f}`）："
+        f"香蕉多框降至 **{best_b['banana_fp_bg']}** 個（減少 {fp_drop} 個 / **{fp_drop_pct:.1f}%**）、"
+        f"香蕉 Recall = {best_b['banana_recall']:.3f}、香蕉 Precision = {best_b['banana_precision']:.3f}、香蕉 F1 = **{best_b['banana_f1']:.3f}**\n"
+        f"- **最佳整體 F1 組合**（`conf={best_o['conf']:.2f}, NMS IoU={best_o['nms_iou']:.2f}`）："
+        f"整體 Precision = {best_o['precision']:.3f}、Recall = {best_o['recall']:.3f}、整體 F1 = **{best_o['f1']:.3f}**"
+    )
+
+    rows = [
+        [
+            f"{r['conf']:.2f}",
+            f"{r['nms_iou']:.2f}",
+            str(r["banana_fp_bg"]),
+            str(r["banana_fn_bg"]),
+            f"{r['banana_precision']:.3f}",
+            f"{r['banana_recall']:.3f}",
+            f"{r['banana_f1']:.3f}",
+            str(r["fp_bg"]),
+            str(r["fn_bg"]),
+            f"{r['f1']:.3f}",
+        ]
+        for r in records
+    ]
+    return summary, rows, data
+
+
+def build_nms_tradeoff_figure():
+    """若未預先產出 banana_nms_tradeoff.png，可由 nms_grid_results.json 即時繪圖。"""
+    data = _read_json("results/nms_grid_results.json")
+    records = data.get("records", [])
+    if not records:
+        return None
+
+    conf_values = sorted({r["conf"] for r in records})
+    palette = ["#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6"]
+    fig, axes = plt.subplots(1, 2, figsize=(10.8, 4.0))
+
+    for idx, conf_val in enumerate(conf_values):
+        sub = sorted((r for r in records if r["conf"] == conf_val), key=lambda x: x["nms_iou"])
+        color = palette[idx % len(palette)]
+        axes[0].plot([r["nms_iou"] for r in sub], [r["banana_fp_bg"] for r in sub],
+                     marker="o", linewidth=2, color=color, label=f"conf={conf_val:.2f}")
+        axes[1].plot([r["banana_recall"] for r in sub], [r["banana_precision"] for r in sub],
+                     marker="o", linewidth=2, color=color, label=f"conf={conf_val:.2f}")
+
+    axes[0].set_title("香蕉背景多框數 (FP) vs. NMS IoU")
+    axes[0].set_xlabel("NMS IoU 門檻")
+    axes[0].set_ylabel("香蕉多框數 (FP)")
+    axes[0].grid(True, alpha=0.3)
+    axes[0].legend(frameon=False, fontsize=8.5)
+
+    axes[1].set_title("香蕉 Precision vs. Recall 權衡")
+    axes[1].set_xlabel("香蕉 Recall")
+    axes[1].set_ylabel("香蕉 Precision")
+    axes[1].grid(True, alpha=0.3)
+    axes[1].legend(frameon=False, fontsize=8.5)
+
+    fig.tight_layout()
+    return fig
+
+
+def load_failure_cases(filter_type: str = "全部"):
+    """讀取 results/failure_cases.json，依錯誤類型篩選並回傳 (摘要文字, 對比圖庫, 明細表)。"""
+    data = _read_json("results/failure_cases.json")
+    cases = data.get("cases", [])
+    if not cases:
+        msg = (
+            "尚未產生錯誤案例對比資料。"
+            "請先於專案資料夾執行 `python evaluate.py` 與 `python plot_results.py`，即會自動匯出多框／漏框／類別混淆案例。"
+        )
+        return msg, [], []
+
+    tag_map = {
+        "多框 (FP)": "FP",
+        "漏框 (FN)": "FN",
+        "類別混淆 (CLS)": "CLS",
+    }
+    target_tag = tag_map.get(filter_type)
+    filtered = [c for c in cases if target_tag is None or target_tag in c.get("error_types", [])]
+
+    bp = data.get("baseline_params", {})
+    tp = data.get("tuned_params", {})
+    tb = data.get("totals_baseline", {})
+    tt = data.get("totals_tuned", {})
+
+    summary = (
+        f"對照基準（`conf={bp.get('conf', 0.25):.2f}, IoU={bp.get('nms_iou', 0.70):.2f}`）vs. "
+        f"調參建議（`conf={tp.get('conf', 0.45):.2f}, IoU={tp.get('nms_iou', 0.45):.2f}`）：\n\n"
+        f"- **全測試集多框 (FP)**：{tb.get('fp', 0)} → **{tt.get('fp', 0)}**（其中香蕉多框：{tb.get('banana_fp', 0)} → **{tt.get('banana_fp', 0)}**）\n"
+        f"- **全測試集漏框 (FN)**：{tb.get('fn', 0)} → **{tt.get('fn', 0)}**｜**類別混淆**：{tb.get('cls', 0)} → **{tt.get('cls', 0)}**\n"
+        f"- 目前顯示 **{len(filtered)} / {len(cases)}** 張代表性錯誤案例對比圖（綠＝正確 TP、紅＝多框 FP、橘＝類別誤判、紫＝漏框 FN）。"
+    )
+
+    gallery = []
+    rows = []
+    for c in filtered:
+        img_path = HERE / c["image_path"]
+        if img_path.exists():
+            gallery.append((str(img_path), f"{c['image_id']}｜{'/'.join(c['error_types'])}｜{c['note']}"))
+        rows.append([
+            c["image_id"],
+            " / ".join(c["error_types"]),
+            f"{c['base_fp']} / {c['base_fn']} / {c['base_cls']}",
+            f"{c['tuned_fp']} / {c['tuned_fn']} / {c['tuned_cls']}",
+            f"{c['base_banana_fp']} → {c['tuned_banana_fp']}",
+            c["note"],
+        ])
+    return summary, gallery, rows
 
 
 with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as demo:
@@ -546,7 +757,7 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
 
         # ---------- 分頁 3：批次檢測與報表 ----------
         with gr.Tab("批次檢測與報表"):
-            gr.Markdown("一次上傳多張水果照片，統計整體新鮮率／腐爛率，並匯出 CSV 品管報表。")
+            gr.Markdown("一次上傳多張水果照片，統計整體新鮮率／腐爛率，並匯出 CSV 品管報表（完整支援中文檔名）。")
             with gr.Row():
                 with gr.Column(scale=1):
                     batch_files = gr.File(label="上傳多張圖片（JPG / PNG）", file_count="multiple", file_types=["image"])
@@ -571,13 +782,13 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
                 outputs=[batch_summary, batch_gallery, batch_table, batch_csv],
             )
 
-        # ---------- 分頁 4：模型差異與實驗結果 ----------
+        # ---------- 分頁 4：模型差異、實驗數據與錯誤案例分析 ----------
         with gr.Tab("加強版 vs 一般版與實驗數據"):
-            gr.Markdown(MODEL_DIFF_MD)
-            gr.Markdown("### 測試集完整評估數據（107 張未參與訓練之照片）")
+            gr.Markdown(build_model_diff_md())
+            gr.Markdown(f"### 測試集完整評估數據（{load_test_image_count_label()}）")
             gr.Dataframe(
                 value=load_benchmark_rows(),
-                headers=["模型", "照片條件", "Precision", "Recall", "mAP50", "mAP50-95"],
+                headers=["模型", "照片條件", "Precision", "Recall", "F1", "mAP50", "mAP50-95"],
                 interactive=False,
             )
             with gr.Row():
@@ -586,7 +797,11 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
                 if cond_plot.exists():
                     gr.Image(value=str(cond_plot), label="不同照片條件的 mAP50 比較", interactive=False)
                 if cm_plot.exists():
-                    gr.Image(value=str(cm_plot), label="加強版模型混淆矩陣（原圖測試集）", interactive=False)
+                    gr.Image(
+                        value=str(cm_plot),
+                        label="加強版模型混淆矩陣（原圖測試集｜評估門檻 conf=0.25, IoU≥0.50）",
+                        interactive=False,
+                    )
 
             training_fig = build_training_curves_figure()
             if training_fig is not None:
@@ -597,6 +812,47 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
             if dataset_fig is not None:
                 gr.Markdown("### 資料集類別分布（移除漏標與重複影像後）")
                 gr.Plot(value=dataset_fig, label="資料集分布")
+
+            # --- P1 新增：香蕉多框 NMS / 信心門檻網格調參 ---
+            gr.Markdown("---\n### 香蕉多框（FP）NMS／信心門檻網格調參分析")
+            nms_summary_md, nms_rows, _ = load_nms_grid_data()
+            gr.Markdown(nms_summary_md)
+            nms_plot_path = HERE / "results/banana_nms_tradeoff.png"
+            if nms_plot_path.exists():
+                gr.Image(value=str(nms_plot_path), label="香蕉多框數與 Precision–Recall 權衡曲線", interactive=False)
+            else:
+                live_nms_fig = build_nms_tradeoff_figure()
+                if live_nms_fig is not None:
+                    gr.Plot(value=live_nms_fig, label="香蕉多框權衡曲線")
+            if nms_rows:
+                gr.Dataframe(
+                    value=nms_rows,
+                    headers=[
+                        "信心門檻", "NMS IoU", "香蕉多框(FP)", "香蕉漏框(FN)",
+                        "香蕉 P", "香蕉 R", "香蕉 F1", "整體 FP", "整體 FN", "整體 F1",
+                    ],
+                    label="網格調參完整結果（原圖測試集）",
+                    interactive=False,
+                )
+
+            # --- P1 新增：錯誤案例檢視器 (Failure Case Explorer) ---
+            gr.Markdown("---\n### 錯誤案例檢視器（Failure Case Explorer：調參前後對比）")
+            fc_init_md, fc_init_gal, fc_init_rows = load_failure_cases("全部")
+            fc_filter = gr.Radio(FAILURE_FILTER_OPTIONS, value="全部", label="篩選錯誤類型")
+            fc_summary = gr.Markdown(fc_init_md)
+            fc_gallery = gr.Gallery(
+                value=fc_init_gal,
+                label="調參前後對比圖（左：基準 conf=0.25 / IoU=0.70｜右：調參建議）",
+                columns=2,
+                height=420,
+            )
+            fc_table = gr.Dataframe(
+                value=fc_init_rows,
+                headers=["影像編號", "錯誤類型", "調參前 (FP/FN/誤判)", "調參後 (FP/FN/誤判)", "香蕉多框變化", "改善說明"],
+                label="錯誤案例明細",
+                interactive=False,
+            )
+            fc_filter.change(load_failure_cases, inputs=[fc_filter], outputs=[fc_summary, fc_gallery, fc_table])
 
 
 if __name__ == "__main__":
