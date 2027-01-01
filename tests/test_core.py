@@ -1,8 +1,11 @@
-"""核心影像處理與網頁推論邏輯的單元測試。
+"""核心影像處理、資料標註工具與網頁推論邏輯的單元測試。
 
 執行：python -m unittest discover -s tests -v
 """
 import csv
+import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,6 +14,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import app
+import plot_results
+import prepare_data
 from image_ops import add_noise, blur, darken
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +31,8 @@ class TestImageOps(unittest.TestCase):
         self.assertEqual(out.shape, self.img.shape)
         self.assertEqual(out.dtype, np.uint8)
         self.assertTrue(np.all(out == 50))
+        clipped = darken(self.img, 2.0)
+        self.assertTrue(np.all(clipped == 255))
 
     def test_blur_preserves_shape_and_dtype(self):
         out = blur(self.img, 6)
@@ -40,25 +47,36 @@ class TestImageOps(unittest.TestCase):
 
 
 class TestAppHelpers(unittest.TestCase):
-    def test_to_bgr_supports_gray_rgb_rgba(self):
-        gray = np.zeros((32, 32), dtype=np.uint8)
-        rgb = np.zeros((32, 32, 3), dtype=np.uint8)
-        rgba = np.zeros((32, 32, 4), dtype=np.uint8)
-        self.assertEqual(app.to_bgr(gray).shape, (32, 32, 3))
-        self.assertEqual(app.to_bgr(rgb).shape, (32, 32, 3))
-        self.assertEqual(app.to_bgr(rgba).shape, (32, 32, 3))
+    def test_to_bgr_supports_gray_rgb_rgba_and_swaps_channels(self):
+        gray = np.full((8, 8), 128, dtype=np.uint8)
+        rgb = np.zeros((8, 8, 3), dtype=np.uint8)
+        rgb[:, :] = [10, 20, 30]  # R=10, G=20, B=30
+        rgba = np.zeros((8, 8, 4), dtype=np.uint8)
+        rgba[:, :] = [10, 20, 30, 255]
 
-    def test_resize_sets_long_edge_to_640(self):
+        gray_bgr = app.to_bgr(gray)
+        rgb_bgr = app.to_bgr(rgb)
+        rgba_bgr = app.to_bgr(rgba)
+
+        self.assertEqual(gray_bgr.shape, (8, 8, 3))
+        self.assertTrue(np.all(gray_bgr == 128))
+        self.assertTrue(np.all(rgb_bgr[0, 0] == [30, 20, 10]))
+        self.assertTrue(np.all(rgba_bgr[0, 0] == [30, 20, 10]))
+
+    def test_resize_sets_long_edge_to_640_and_preserves_aspect_ratio(self):
         wide = np.zeros((300, 600, 3), dtype=np.uint8)
         tall = np.zeros((800, 400, 3), dtype=np.uint8)
-        self.assertEqual(max(app.resize(wide).shape[:2]), 640)
-        self.assertEqual(max(app.resize(tall).shape[:2]), 640)
+        self.assertEqual(app.resize(wide).shape, (320, 640, 3))
+        self.assertEqual(app.resize(tall).shape, (640, 320, 3))
 
-    def test_change_photo_default_intensity_matches_standard(self):
+    def test_change_photo_default_and_custom_intensities(self):
         img = np.full((64, 64, 3), 100, dtype=np.uint8)
         self.assertTrue(np.array_equal(app.change_photo(img, "原圖", 1.0), img))
         self.assertTrue(np.array_equal(app.change_photo(img, "變暗", 1.0), darken(img, 0.25)))
+        self.assertTrue(np.array_equal(app.change_photo(img, "變暗", 0.5), darken(img, 0.625)))
+        self.assertTrue(np.array_equal(app.change_photo(img, "變暗", 2.0), darken(img, 0.10)))
         self.assertTrue(np.array_equal(app.change_photo(img, "模糊", 1.0), blur(img, 6.0)))
+        self.assertTrue(np.array_equal(app.change_photo(img, "模糊", 1.5), blur(img, 9.0)))
         self.assertTrue(
             np.array_equal(app.change_photo(img, "雜訊", 1.0), add_noise(img, 50.0, np.random.default_rng(42)))
         )
@@ -77,11 +95,111 @@ class TestAppHelpers(unittest.TestCase):
         self.assertIn("混合狀態", app.freshness_advice(3, 1))
         self.assertIn("未偵測到", app.freshness_advice(0, 0))
 
+    def test_imread_unicode_chinese_filename_and_invalid_files(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cn_path = Path(tmpdir) / "測試_蘋果_新鮮.jpg"
+            sample = np.full((48, 64, 3), (10, 120, 240), dtype=np.uint8)
+            ok, buf = cv2.imencode(".jpg", sample)
+            self.assertTrue(ok)
+            buf.tofile(str(cn_path))
+
+            loaded = app.imread_unicode(cn_path)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded.shape, (48, 64, 3))
+
+            corrupt_path = Path(tmpdir) / "損毀檔案.jpg"
+            corrupt_path.write_bytes(b"not-a-valid-image")
+            self.assertIsNone(app.imread_unicode(corrupt_path))
+            self.assertIsNone(app.imread_unicode(Path(tmpdir) / "不存在.jpg"))
+
+    def test_none_and_empty_inputs_handled_gracefully(self):
+        img, msg, table = app.detect(None, app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0)
+        self.assertIsNone(img)
+        self.assertEqual(table, [])
+        self.assertIn("請先上傳", msg)
+
+        cmp_res = app.compare_models(None, "雜訊", 0.45, 0.45, 1.0)
+        self.assertEqual(len(cmp_res), 7)
+        self.assertIsNone(cmp_res[0])
+        self.assertIsNone(cmp_res[3])
+
+        r_gal, b_gal, rows, status = app.stress_test_all_conditions(None, 0.45, 0.45, 1.0)
+        self.assertEqual((r_gal, b_gal, rows), ([], [], []))
+        self.assertIn("請先上傳", status)
+
+        summary, gal, b_rows, csv_path = app.batch_detect([], app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0)
+        self.assertEqual((gal, b_rows, csv_path), ([], [], None))
+        self.assertIn("請先上傳", summary)
+
+    def test_dynamic_markdown_and_p1_loaders(self):
+        md = app.build_model_diff_md()
+        self.assertIn("加強版 YOLOv8s", md)
+        self.assertIn("517", md)
+
+        nms_md, nms_rows, _ = app.load_nms_grid_data()
+        self.assertIsInstance(nms_md, str)
+        self.assertIsInstance(nms_rows, list)
+
+        fc_md, fc_gal, fc_rows = app.load_failure_cases("全部")
+        self.assertIsInstance(fc_md, str)
+        self.assertIsInstance(fc_gal, list)
+        self.assertIsInstance(fc_rows, list)
+
+
+class TestDataAndEvalUtils(unittest.TestCase):
+    def test_prepare_data_read_boxes_bbox_and_polygon(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lbl = Path(tmpdir) / "sample.txt"
+            lbl.write_text(
+                "0 0.5 0.5 0.2 0.4\n\n"
+                "3 0.1 0.2 0.3 0.2 0.3 0.6 0.1 0.6\n",
+                encoding="utf-8",
+            )
+            boxes = prepare_data.read_boxes(lbl)
+            self.assertEqual(len(boxes), 2)
+            self.assertEqual(boxes[0][0], 0)
+            self.assertAlmostEqual(boxes[0][1], 0.5)
+            self.assertEqual(boxes[1][0], 3)
+            self.assertAlmostEqual(boxes[1][1], 0.2)
+            self.assertAlmostEqual(boxes[1][2], 0.4)
+            self.assertAlmostEqual(boxes[1][3], 0.2)
+            self.assertAlmostEqual(boxes[1][4], 0.4)
+
+    def test_plot_results_iou(self):
+        self.assertAlmostEqual(plot_results.iou([0, 0, 10, 10], [0, 0, 10, 10]), 1.0)
+        self.assertAlmostEqual(plot_results.iou([0, 0, 10, 10], [20, 20, 30, 30]), 0.0)
+        self.assertAlmostEqual(plot_results.iou([0, 0, 10, 10], [5, 0, 15, 10]), 50.0 / 150.0)
+
+    def test_plot_results_read_truth_nonsquare(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lbl = Path(tmpdir) / "rect.txt"
+            lbl.write_text("1 0.5 0.5 0.5 0.25\n", encoding="utf-8")
+            boxes = plot_results.read_truth(lbl, width=800, height=400)
+            self.assertEqual(len(boxes), 1)
+            cls_id, coords = boxes[0]
+            self.assertEqual(cls_id, 1)
+            self.assertEqual(coords, [200.0, 150.0, 600.0, 250.0])
+
+    def test_plot_results_match_detections(self):
+        truth = [(0, [0, 0, 100, 100]), (1, [200, 200, 300, 300]), (4, [400, 400, 500, 500])]
+        pred = [
+            (0, [2, 2, 98, 98], 0.95),      # TP
+            (3, [205, 205, 295, 295], 0.8), # CLS error (pred 3, true 1)
+            (1, [600, 600, 650, 650], 0.6), # FP
+        ]
+        tp, cls_err, fp_idx, fn_idx = plot_results.match_detections(pred, truth, iou_thresh=0.5)
+        self.assertEqual(len(tp), 1)
+        self.assertEqual(len(cls_err), 1)
+        self.assertEqual(fp_idx, [2])
+        self.assertEqual(fn_idx, [2])
+
 
 class TestEndToEndInference(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.sample_rgb = cv2.cvtColor(cv2.imread(str(EXAMPLES[0])), cv2.COLOR_BGR2RGB)
+        bgr = app.imread_unicode(EXAMPLES[0])
+        assert bgr is not None
+        cls.sample_rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
     def test_single_detect(self):
         out_img, summary, table = app.detect(self.sample_rgb, app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0)
@@ -103,24 +221,38 @@ class TestEndToEndInference(unittest.TestCase):
         self.assertEqual(len(rows), 4)
         self.assertIn("四條件壓力測試完成", status)
 
-    def test_batch_detect_and_csv(self):
-        summary, gallery, rows, csv_path = app.batch_detect(
-            [str(p) for p in EXAMPLES], app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0
-        )
-        self.assertEqual(len(gallery), len(EXAMPLES))
-        self.assertGreaterEqual(len(rows), len(EXAMPLES))
-        self.assertIn("批次檢測完成", summary)
-        csv_file = Path(csv_path)
-        self.assertTrue(csv_file.exists())
-        with csv_file.open(encoding="utf-8-sig") as f:
-            parsed = list(csv.reader(f))
-        self.assertEqual(parsed[0][0], "檔案名稱")
-        self.assertEqual(len(parsed) - 1, len(rows))
-        csv_file.unlink(missing_ok=True)
+    def test_batch_detect_and_csv_including_chinese_filename(self):
+        csv_file = None
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cn_copy = Path(tmpdir) / "測試_中文檔名.jpg"
+            shutil.copy2(EXAMPLES[0], cn_copy)
+            input_paths = [str(p) for p in EXAMPLES] + [str(cn_copy)]
+
+            try:
+                summary, gallery, rows, csv_path = app.batch_detect(
+                    input_paths, app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0
+                )
+                self.assertEqual(len(gallery), len(input_paths))
+                self.assertGreaterEqual(len(rows), len(input_paths))
+                self.assertIn("批次檢測完成", summary)
+                csv_file = Path(csv_path)
+                self.assertTrue(csv_file.exists())
+                with csv_file.open(encoding="utf-8-sig") as f:
+                    parsed = list(csv.reader(f))
+                self.assertEqual(parsed[0][0], "檔案名稱")
+                self.assertEqual(len(parsed) - 1, len(rows))
+                self.assertTrue(any(row[0] == "測試_中文檔名.jpg" for row in parsed[1:]))
+            finally:
+                if csv_file is not None:
+                    csv_file.unlink(missing_ok=True)
 
     def test_analytics_artifacts(self):
+        raw_results = json.loads((ROOT / "results/test_results.json").read_text(encoding="utf-8"))
+        expected_rows = sum(len(conds) for conds in raw_results.values())
         rows = app.load_benchmark_rows()
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), expected_rows)
+        self.assertGreaterEqual(len(rows), 9)
+
         fig1 = app.build_training_curves_figure()
         fig2 = app.build_dataset_distribution_figure()
         self.assertIsNotNone(fig1)
