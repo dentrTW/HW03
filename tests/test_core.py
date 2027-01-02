@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import app
+import package_submission
 import plot_results
 import prepare_data
 from image_ops import add_noise, blur, darken, imread_unicode, imwrite_unicode
@@ -217,6 +218,21 @@ class TestDataAndEvalUtils(unittest.TestCase):
         self.assertEqual(len(cls_err), 1)
         self.assertEqual(fp_idx, [2])
         self.assertEqual(fn_idx, [2])
+
+    def test_package_submission_excludes_weights_and_under_30mb(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_zip = Path(tmpdir) / "test_submission.zip"
+            zip_path, count, size_bytes = package_submission.build_submission_zip(out_zip)
+            self.assertTrue(zip_path.exists())
+            self.assertGreater(count, 10)
+            self.assertLess(size_bytes, package_submission.MAX_BYTES)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                names = zf.namelist()
+                self.assertTrue(any(n.endswith("app.py") for n in names))
+                self.assertTrue(any("HW03_期末專題報告.html" in n for n in names))
+                self.assertFalse(any(n.endswith(".pt") for n in names))
+                self.assertFalse(any("/.git/" in n for n in names))
 
 
 class TestEndToEndInference(unittest.TestCase):

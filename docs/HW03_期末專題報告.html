@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>HW03 期末專題報告 — 水果新鮮度偵測系統</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 10mm 12mm;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif;
+      color: #1f2937;
+      font-size: 9.5pt;
+      line-height: 1.42;
+      margin: 0;
+      padding: 0;
+      background: #f3f4f6;
+    }
+    .page {
+      width: 210mm;
+      min-height: 273mm;
+      margin: 10px auto;
+      padding: 10mm 12mm;
+      background: #ffffff;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+      page-break-after: always;
+      position: relative;
+    }
+    .page:last-child {
+      page-break-after: auto;
+    }
+    @media print {
+      body { background: #ffffff; }
+      .page {
+        width: auto;
+        min-height: auto;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+      }
+      .no-print { display: none; }
+    }
+    .print-tip {
+      width: 210mm;
+      margin: 10px auto 0;
+      padding: 10px 14px;
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-radius: 6px;
+      font-size: 9.5pt;
+      color: #1e40af;
+    }
+    h1 {
+      font-size: 18pt;
+      margin: 0 0 3px;
+      color: #0f766e;
+      letter-spacing: 0.5px;
+    }
+    .subtitle {
+      font-size: 10pt;
+      color: #4b5563;
+      margin: 0 0 8px;
+      border-bottom: 2px solid #0f766e;
+      padding-bottom: 6px;
+    }
+    h2 {
+      font-size: 12pt;
+      color: #0f766e;
+      margin: 10px 0 4px;
+      border-left: 4px solid #0f766e;
+      padding-left: 8px;
+    }
+    h3 {
+      font-size: 10.2pt;
+      color: #111827;
+      margin: 8px 0 3px;
+    }
+    p {
+      margin: 3px 0 6px;
+      text-align: justify;
+    }
+    ul {
+      margin: 3px 0 6px;
+      padding-left: 18px;
+    }
+    li {
+      margin-bottom: 2px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 4px 0 8px;
+      font-size: 8.8pt;
+    }
+    th, td {
+      border: 1px solid #d1d5db;
+      padding: 4px 6px;
+      text-align: left;
+    }
+    th {
+      background: #f0fdfa;
+      color: #134e4a;
+      font-weight: 700;
+    }
+    td.num, th.num {
+      text-align: right;
+    }
+    .highlight {
+      background: #fef3c7;
+      color: #92400e;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+    .video-box {
+      background: #f0f9ff;
+      border: 1.5px solid #0284c7;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin: 8px 0 10px;
+    }
+    .img-center {
+      text-align: center;
+      margin: 8px 0;
+    }
+    .img-center img {
+      max-width: 100%;
+      max-height: 82mm;
+      border: 1px solid #e5e7eb;
+      border-radius: 4px;
+    }
+    .img-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      margin: 6px 0;
+    }
+    .img-col {
+      flex: 1;
+      text-align: center;
+    }
+    .img-col img {
+      width: 100%;
+      max-height: 55mm;
+      object-fit: contain;
+      border: 1px solid #e5e7eb;
+      border-radius: 4px;
+    }
+    .caption {
+      font-size: 8.5pt;
+      color: #6b7280;
+      margin-top: 3px;
+    }
+    .kpi-row {
+      display: flex;
+      gap: 8px;
+      margin: 8px 0 10px;
+    }
+    .kpi {
+      flex: 1;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-top: 3px solid #0f766e;
+      border-radius: 4px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .kpi .val {
+      font-size: 13pt;
+      font-weight: 700;
+      color: #0f766e;
+    }
+    .kpi .lbl {
+      font-size: 8.5pt;
+      color: #475569;
+    }
+    .page-num {
+      text-align: right;
+      font-size: 8.5pt;
+      color: #9ca3af;
+      margin-top: 8px;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-size: 8.8pt;
+      font-family: Consolas, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="print-tip no-print">
+    <strong>匯出 PDF 說明（嚴格控制 5 頁）：</strong>
+    1. 用記事本或 VS Code 打開本檔案，把下方<span class="highlight">黃底欄位</span>的組員學號、姓名與展示影片連結填完並存檔。<br />
+    2. 用 Chrome 或 Edge 打開本檔案，按 <code>Ctrl + P</code> → 目的地選「另存為 PDF」→ 紙張 A4 → 邊界「預設」→ 勾選「背景圖形」→ 確認總頁數為 <strong>5 頁</strong> 即可存成 <code>HW03_期末專題報告.pdf</code>。
+  </div>
+
+  <!-- ==================== 第 1 頁 ==================== -->
+  <section class="page">
+    <h1>水果新鮮度偵測系統（Fruit Freshness Detection）</h1>
+    <div class="subtitle">國立東華大學 115 學年度第一學期｜深度學習導論（IDL115）期末專題（HW03）</div>
+
+    <h2>一、組員名單與展示影片</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 18%;">學號</th>
+          <th style="width: 20%;">姓名</th>
+          <th style="width: 62%;">主要負責項目</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="highlight">請填學號</span></td>
+          <td>林奕嘉</td>
+          <td>專題規劃、資料集清理與去重、YOLOv5n / YOLOv8s / 加強版訓練與評估、初版介面與架構圖</td>
+        </tr>
+        <tr>
+          <td><strong>411321237</strong></td>
+          <td><span class="highlight">請填姓名</span></td>
+          <td>互動介面升級（中文標註框、並排比較、四條件壓力測試、批次報表與圖表、影片偵測、JSON 輸出與預設參數）</td>
+        </tr>
+        <tr>
+          <td><span class="highlight">請填學號</span></td>
+          <td><span class="highlight">請填姓名（brian）</span></td>
+          <td>香蕉多框 NMS／信心門檻網格調參、錯誤案例檢視器、Windows 中文路徑讀寫修復與 20+ 單元測試</td>
+        </tr>
+        <tr>
+          <td><span class="highlight">請填學號</span></td>
+          <td><span class="highlight">請填姓名（ninjanoiseboy）</span></td>
+          <td>前端即時偵測狀態同步、NMS IoU 抑制參數整合與推論耗時顯示</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="video-box">
+      <strong>展示影片連結（線上直接觀看、無須下載）：</strong><br />
+      <span class="highlight">https://youtu.be/請貼上你們的YouTube不公開影片連結</span>
+      <div style="font-size: 8.5pt; color: #334155; margin-top: 3px;">
+        ※ 影片開頭已於畫面中清楚列出全體組員之學號與姓名，並已測試無須登入與下載即可直接線上播放。
+      </div>
+    </div>
+
+    <h2>二、專題動機與目標</h2>
+    <p>
+      在生鮮超市、農產分選線與一般家庭日常保存中，腐爛水果若未即時挑除，會釋放乙烯並加速周圍新鮮果實腐敗。然而真實拍攝環境常面臨<strong>光線昏暗、手持晃動模糊、低光高 ISO 雜訊</strong>等影像退化問題，單純在乾淨資料集上訓練的物件偵測模型往往在惡劣條件下效能劇烈崩潰。
+    </p>
+    <p>
+      本專題以 <strong>YOLOv8s</strong> 為核心，實作一套可辨識 <strong>蘋果、香蕉、柳橙</strong> 三種水果之「新鮮／腐爛」（共 6 類）的<strong>水果新鮮度偵測系統</strong>，並透過「退化資料增強（變暗、高斯模糊、高斯雜訊）」訓練出<strong>加強版模型（YOLOv8s_robust）</strong>，再搭配 Gradio 網頁圖形介面提供單張偵測、模型並排比較、四條件壓力測試、批次品管報表、影片偵測與誤差分析檢視功能。
+    </p>
+
+    <div class="kpi-row">
+      <div class="kpi"><div class="val">0.908 ± 0.007</div><div class="lbl">加強版四條件平均 mAP50</div></div>
+      <div class="kpi"><div class="val">0.054 → 0.906</div><div class="lbl">雜訊環境 mAP50 大幅提升</div></div>
+      <div class="kpi"><div class="val">0.804 → 0.872</div><div class="lbl">NMS 網格調參後整體 F1</div></div>
+      <div class="kpi"><div class="val">5 分頁 / 23 測試</div><div class="lbl">完整 GUI 與自動化驗證</div></div>
+    </div>
+
+    <h2>三、系統架構</h2>
+    <div class="img-center">
+      <img src="architecture.png" alt="系統架構圖" style="max-height: 56mm;" />
+      <div class="caption">圖 1：水果新鮮度偵測系統整體架構（資料清理與退化增強 → 模型訓練與四條件評估 → Gradio 互動式網頁應用）</div>
+    </div>
+    <div class="page-num">第 1 頁 / 共 5 頁</div>
+  </section>
+
+  <!-- ==================== 第 2 頁 ==================== -->
+  <section class="page">
+    <h2>四、圖形化介面（GUI）與系統功能</h2>
+    <p>
+      本系統使用 <strong>Gradio</strong> 建立跨平台本機網頁介面（<code>http://127.0.0.1:7860</code>），Windows 使用者只需點兩下 <code>start.bat</code> 即可自動檢查套件並開啟瀏覽器，且所有操作皆支援<strong>即時自動更新推論</strong>、自動偵測 GPU／CPU 並延遲載入模型權重。介面規劃五大功能分頁：
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 24%;">分頁名稱</th>
+          <th style="width: 76%;">核心功能與實務設計亮點</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. 單張偵測</strong></td>
+          <td>支援圖片上傳、攝影機即時拍照與內建範例圖；偵測框以<strong>綠框（新鮮）／紅框（腐爛）</strong>繪製，並用 Pillow 載入系統中文字型直接標示 <code>#編號 中文類別 信心分數</code> 與下方表格一一對應。提供<strong>一鍵參數預設</strong>（預設均衡 0.45/0.45、網格最佳 F1 0.55/0.55、高召回 0.25/0.70）、可調 NMS IoU 與退化強度倍率、<strong>品管分級建議</strong>與<strong>結構化 JSON 輸出</strong>（含精確 <code>bbox_xyxy</code> 座標）。</td>
+        </tr>
+        <tr>
+          <td><strong>2. 模型並排比較</strong></td>
+          <td>同一張照片與相同退化條件下，左右同時執行<strong>加強版 YOLOv8s</strong> 與<strong>一般版 YOLOv8s</strong>，直接對比框選差異。內建<strong>「四條件一鍵壓力測試」</strong>按鈕，一次跑完原圖、變暗、模糊、雜訊四種情境並產出 2×4 結果圖庫與差異對照表。</td>
+        </tr>
+        <tr>
+          <td><strong>3. 批次檢測與報表</strong></td>
+          <td>一次上傳多張水果照片（完整支援 Windows 中文檔名）或點擊<strong>「一鍵測試內建範例圖」</strong>，自動彙整總新鮮率／腐爛率、繪製<strong>各水果（蘋果／香蕉／柳橙）新鮮與腐爛分布長條圖</strong>，並可下載 UTF-8 BOM 編碼之 <strong>CSV 品管報表</strong>（Excel 直接開啟不亂碼）。</td>
+        </tr>
+        <tr>
+          <td><strong>4. 影片偵測與統計</strong></td>
+          <td>支援 MP4／AVI／MOV 影片上傳與抽幀間隔設定（每 N 幀推論一次，確保 CPU 環境流暢），輸出附中文偵測框的標註影片與<strong>時間軸新鮮／腐爛水果數量變化折線圖</strong>，模擬產線輸送帶或手機環拍巡檢情境。</td>
+        </tr>
+        <tr>
+          <td><strong>5. 實驗數據與錯誤案例</strong></td>
+          <td>動態讀取 <code>results/</code> 實驗紀錄，呈現兩模型差異表、四條件完整指標（含 F1）、混淆矩陣、30 輪訓練收斂曲線、資料集類別分布圖、20 組香蕉 NMS 網格調參分析，以及可依多框（FP）／漏框（FN）／類別混淆（CLS）篩選的<strong>錯誤案例檢視器</strong>。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="img-center">
+      <img src="ui.jpg" alt="系統網頁介面畫面" style="max-height: 86mm;" />
+      <div class="caption">圖 2：水果新鮮度偵測系統 Gradio 網頁操作介面示意（支援中文偵測框、即時參數調整、並排比較、批次與影片偵測）</div>
+    </div>
+
+    <h3>輸入防呆與跨平台相容性設計</h3>
+    <ul>
+      <li><strong>中文路徑安全讀寫</strong>：於 <code>image_ops.py</code> 封裝 <code>imread_unicode</code>／<code>imwrite_unicode</code>（透過 <code>np.fromfile</code> 與 <code>cv2.imdecode</code>），徹底解決 OpenCV 在 Windows 中文檔名下讀圖失敗的問題。</li>
+      <li><strong>影像格式與邊界保護</strong>：自動相容灰階、RGB、RGBA 影像，並對貼近圖片上緣與右緣的偵測框文字進行邊界夾擠，避免標籤被截斷。</li>
+    </ul>
+    <div class="page-num">第 2 頁 / 共 5 頁</div>
+  </section>
+
+  <!-- ==================== 第 3 頁 ==================== -->
+  <section class="page">
+    <h2>五、資料集整理與防資料洩漏</h2>
+    <p>
+      本專題採用 Roboflow 公開資料集 <strong>Detection of Rotten Fruits（v1，CC BY 4.0）</strong>，包含六個目標類別：<code>fresh_apple</code>、<code>fresh_banana</code>、<code>fresh_orange</code>、<code>rotten_apple</code>、<code>rotten_banana</code>、<code>rotten_orange</code>。在撰寫 <code>prepare_data.py</code> 抽查原始資料時，我們發現兩個關鍵品質問題並加以修正：
+    </p>
+    <ul>
+      <li><strong>漏標與多邊形標註修正</strong>：部分標註檔為空（實際圖中有水果卻漏標），直接移除避免誤導模型；少數多邊形（polygon）標註則轉換為最小外接 YOLO 邊界框。</li>
+      <li><strong>跨分割資料洩漏防堵</strong>：原始資料集對每張原圖產生多張變化版，部分同源影像同時出現在訓練集與驗證／測試集。我們去除黑邊後縮成 32×32 縮圖比對平均像素差（門檻 &lt; 22 視為重複群組），將與測試集／驗證集高度相似的群組自訓練集與驗證集完全剔除，確保評估分數真實可靠。</li>
+    </ul>
+
+    <table>
+      <thead>
+        <tr>
+          <th>資料清理階段</th>
+          <th class="num">訓練集（Train）</th>
+          <th class="num">驗證集（Valid）</th>
+          <th class="num">測試集（Test）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>原始張數</td><td class="num">2,483</td><td class="num">237</td><td class="num">117</td></tr>
+        <tr><td>移除沒有標框之漏標影像</td><td class="num">-113</td><td class="num">-9</td><td class="num">-10</td></tr>
+        <tr><td>移除與驗證／測試集重複或高度相似影像</td><td class="num">-819</td><td class="num">-47</td><td class="num">—</td></tr>
+        <tr><td><strong>最終使用張數</strong></td><td class="num"><strong>1,551（517 張獨立原圖）</strong></td><td class="num"><strong>181</strong></td><td class="num"><strong>107（共 141 框）</strong></td></tr>
+      </tbody>
+    </table>
+
+    <h2>六、深度學習模型設計與訓練策略</h2>
+    <p>
+      本系統選擇單階段物件偵測架構 <strong>YOLOv8s</strong>（Anchor-free 偵測頭、CSPDarknet 主幹網路搭配 C2f 模組與 PAN-FPN 特徵融合），兼顧高偵測精度與 CPU 即時推論速度。為驗證模型選擇與抗退化策略的成效，我們在相同硬體（RTX 4060 Laptop GPU）與超參數下訓練並比較三個模型：
+    </p>
+    <ul>
+      <li><strong>共通訓練設定</strong>：皆由 COCO 預訓練權重微調，使用 <code>AdamW</code> 最佳化器，訓練 30 輪（<code>patience=10</code>）、<code>batch=16</code>、輸入解析度 <code>imgsz=640</code>、隨機旋轉 <code>degrees=15</code>、亮度擾動 <code>hsv_v=0.4</code>、固定隨機種子 <code>seed=42</code>。</li>
+      <li><strong>YOLOv5n（<code>yolov5nu.pt</code>，輕量對照組）</strong>：Ultralytics anchor-free 輕量版，用於對照小模型在水果偵測上的基準能力。</li>
+      <li><strong>一般版 YOLOv8s（<code>yolov8s.pt</code>）</strong>：僅使用乾淨的 1,551 張訓練影像進行微調。</li>
+      <li><strong>加強版 YOLOv8s（<code>yolov8s_robust.pt</code>，系統預設）</strong>：採用與一般版<strong>完全相同的架構與超參數</strong>，但在資料準備階段對每張獨立原圖的變化版保留第 1 張乾淨圖、其餘隨機套用三種模擬真實拍攝退化的資料增強：
+        <ul>
+          <li><strong>變暗（Darken）</strong>：像素值乘以均勻分布係數 <code>factor ∈ [0.2, 0.6]</code>，模擬逆光或低光源環境。</li>
+          <li><strong>失焦模糊（Gaussian Blur）</strong>：高斯模糊標準差 <code>σ ∈ [2, 7]</code>，模擬手持晃動或對焦失敗。</li>
+          <li><strong>高 ISO 雜訊（Gaussian Noise）</strong>：疊加零均值高斯雜訊 <code>σ ∈ [20, 60]</code>，模擬暗光感光雜訊。</li>
+        </ul>
+      </li>
+    </ul>
+
+    <table>
+      <thead>
+        <tr>
+          <th>模型名稱</th>
+          <th>預訓練權重</th>
+          <th>訓練資料策略</th>
+          <th class="num">驗證集 mAP50</th>
+          <th class="num">驗證集 mAP50-95</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>YOLOv5n（對照組）</td><td><code>yolov5nu.pt</code></td><td>乾淨影像（1,551 張）</td><td class="num">0.963</td><td class="num">0.744</td></tr>
+        <tr><td>一般版 YOLOv8s</td><td><code>yolov8s.pt</code></td><td>乾淨影像（1,551 張）</td><td class="num"><strong>0.976</strong></td><td class="num"><strong>0.776</strong></td></tr>
+        <tr><td>加強版 YOLOv8s</td><td><code>yolov8s.pt</code></td><td>乾淨 ＋ 變暗／模糊／雜訊增強</td><td class="num">0.966</td><td class="num">0.768</td></tr>
+      </tbody>
+    </table>
+    <p>
+      由驗證集結果可見，YOLOv8s 相較輕量化的 YOLOv5n 在 mAP50-95 上提升 <strong>+0.032</strong>（定位框更精準）；而加強版 YOLOv8s 在乾淨驗證集上僅微幅低於一般版 0.010，幾乎沒有犧牲正常條件下的準確率。
+    </p>
+    <div class="page-num">第 3 頁 / 共 5 頁</div>
+  </section>
+
+  <!-- ==================== 第 4 頁 ==================== -->
+  <section class="page">
+    <h2>七、測試集四條件穩健性評估結果</h2>
+    <p>
+      為客觀評估模型在未知照片與惡劣環境下的泛化能力，我們使用完全未參與訓練的 <strong>107 張獨立測試集照片</strong>，分別測試「原圖（Clean）」、「變暗（factor=0.25）」、「模糊（σ=6）」與「雜訊（σ=50）」四種標準化條件，結果如下表與圖 3：
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>模型</th>
+          <th>測試條件</th>
+          <th class="num">Precision</th>
+          <th class="num">Recall</th>
+          <th class="num">F1</th>
+          <th class="num">mAP50</th>
+          <th class="num">mAP50-95</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>YOLOv5n（對照組）</td><td>原圖</td><td class="num">0.868</td><td class="num">0.914</td><td class="num">0.891</td><td class="num">0.910</td><td class="num">0.712</td></tr>
+        <tr><td>一般版 YOLOv8s</td><td>原圖</td><td class="num">0.865</td><td class="num">0.938</td><td class="num">0.900</td><td class="num"><strong>0.917</strong></td><td class="num"><strong>0.742</strong></td></tr>
+        <tr><td>一般版 YOLOv8s</td><td>變暗</td><td class="num">0.855</td><td class="num">0.905</td><td class="num">0.879</td><td class="num">0.893</td><td class="num">0.715</td></tr>
+        <tr><td>一般版 YOLOv8s</td><td>模糊</td><td class="num">0.660</td><td class="num">0.811</td><td class="num">0.728</td><td class="num">0.811</td><td class="num">0.557</td></tr>
+        <tr><td>一般版 YOLOv8s</td><td>雜訊</td><td class="num">0.563</td><td class="num">0.184</td><td class="num">0.277</td><td class="num" style="color:#dc2626;font-weight:700;">0.054</td><td class="num" style="color:#dc2626;font-weight:700;">0.017</td></tr>
+        <tr><td><strong>加強版 YOLOv8s</strong></td><td>原圖</td><td class="num">0.852</td><td class="num">0.910</td><td class="num">0.880</td><td class="num">0.909</td><td class="num">0.739</td></tr>
+        <tr><td><strong>加強版 YOLOv8s</strong></td><td>變暗</td><td class="num">0.826</td><td class="num">0.901</td><td class="num">0.862</td><td class="num"><strong>0.901</strong></td><td class="num"><strong>0.734</strong></td></tr>
+        <tr><td><strong>加強版 YOLOv8s</strong></td><td>模糊</td><td class="num">0.812</td><td class="num">0.936</td><td class="num">0.870</td><td class="num"><strong>0.917</strong></td><td class="num"><strong>0.714</strong></td></tr>
+        <tr><td><strong>加強版 YOLOv8s</strong></td><td>雜訊</td><td class="num">0.850</td><td class="num">0.918</td><td class="num">0.882</td><td class="num" style="color:#0f766e;font-weight:700;">0.906</td><td class="num" style="color:#0f766e;font-weight:700;">0.700</td></tr>
+      </tbody>
+    </table>
+
+    <p>
+      <strong>核心發現</strong>：一般版 YOLOv8s 四條件平均 mAP50 僅 <strong>0.669 ± 0.412</strong>，遇到模糊時降至 0.811，遇到高斯雜訊時更幾乎失效（Recall 暴跌至 18.4%、mAP50 僅 <strong>0.054</strong>）；反觀<strong>加強版 YOLOv8s</strong> 四條件平均 mAP50 高達 <strong>0.908 ± 0.007</strong>，在雜訊條件下依然維持 <strong>0.906</strong> 的極高水準，證明退化資料增強能以極小代價換取跨環境穩健性。
+    </p>
+
+    <div class="img-row">
+      <div class="img-col">
+        <img src="../results/conditions.png" alt="四條件 mAP50 比較圖" />
+        <div class="caption">圖 3：一般版 vs 加強版於四種拍照條件的 mAP50 比較</div>
+      </div>
+      <div class="img-col">
+        <img src="../results/confusion_matrix.png" alt="加強版混淆矩陣" />
+        <div class="caption">圖 4：加強版於原圖測試集之混淆矩陣（conf=0.25, IoU≥0.50）</div>
+      </div>
+    </div>
+
+    <h3>誤差來源診斷（混淆矩陣分析）</h3>
+    <p>
+      觀察圖 4 的混淆矩陣（基準門檻 <code>conf=0.25, NMS IoU=0.70</code>）可知，模型在「新鮮 vs 腐爛」及跨水果分類上幾乎零誤判，主要的錯誤集中在<strong>背景多框（False Positives）</strong>，且 <strong>87.2% 的背景多框（34 / 39）與 100% 的漏框（5 / 5）都發生在香蕉類別</strong>。檢視實際圖片後發現，香蕉常以「整串緊密重疊」形式出現，預設的 <code>NMS IoU=0.70</code> 過於寬鬆，容易對同一根或局部重疊的香蕉輸出多個重複框。
+    </p>
+    <div class="page-num">第 4 頁 / 共 5 頁</div>
+  </section>
+
+  <!-- ==================== 第 5 頁 ==================== -->
+  <section class="page">
+    <h2>八、香蕉多框問題之 NMS 網格調參與案例改善</h2>
+    <p>
+      針對混淆矩陣找出的香蕉重複框瓶頸，我們在 <code>evaluate.py</code> 實作 20 組 <code>conf ∈ {0.25, 0.35, 0.45, 0.55}</code> × <code>NMS IoU ∈ {0.30, 0.40, 0.45, 0.55, 0.70}</code> 網格搜尋，量化分析「降低香蕉多框」與「維持召回率」之間的權衡：
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>參數設定組合</th>
+          <th class="num">香蕉多框 (FP)</th>
+          <th class="num">香蕉漏框 (FN)</th>
+          <th class="num">香蕉 F1</th>
+          <th class="num">整體 Precision</th>
+          <th class="num">整體 Recall</th>
+          <th class="num">整體 F1</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>混淆矩陣基準（<code>conf=0.25, IoU=0.70</code>）</td>
+          <td class="num">43</td><td class="num">1</td><td class="num">0.723</td>
+          <td class="num">0.692</td><td class="num">0.957</td><td class="num">0.804</td>
+        </tr>
+        <tr>
+          <td>網頁預設均衡（<code>conf=0.45, IoU=0.45</code>）</td>
+          <td class="num">25</td><td class="num">4</td><td class="num">0.793</td>
+          <td class="num">0.801</td><td class="num">0.936</td><td class="num">0.863</td>
+        </tr>
+        <tr>
+          <td><strong>網格最佳 F1（<code>conf=0.55, IoU=0.55</code>）</strong></td>
+          <td class="num"><strong>23（-46.5%）</strong></td><td class="num"><strong>5</strong></td><td class="num"><strong>0.808</strong></td>
+          <td class="num"><strong>0.822</strong></td><td class="num"><strong>0.929</strong></td><td class="num"><strong>0.872</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="img-row">
+      <div class="img-col">
+        <img src="../results/banana_nms_tradeoff.png" alt="香蕉 NMS 權衡曲線" />
+        <div class="caption">圖 5：不同 conf 與 NMS IoU 下香蕉多框數與 Precision–Recall 權衡</div>
+      </div>
+      <div class="img-col">
+        <img src="../results/failure_cases/test_0011_compare.jpg" alt="調參前後錯誤案例對比" />
+        <div class="caption">圖 6：代表性錯誤案例調參前後對比（紅框 FP 顯著減少）</div>
+      </div>
+    </div>
+
+    <h2>九、軟體工程品質與自動化測試</h2>
+    <ul>
+      <li><strong>23 項自動化單元與端對端測試（<code>tests/test_core.py</code>）</strong>：涵蓋影像退化確定性、中文路徑讀寫往返、多邊形轉框、非正方形標註還原、NMS 網格與錯誤案例載入器、單張／並排／四條件壓力測試／批次中文檔名 CSV 匯出及影片偵測端對端驗證，執行 <code>python -m unittest discover -s tests -v</code> 全部通過。</li>
+      <li><strong>一鍵啟動與相依鎖定</strong>：<code>requirements.txt</code> 鎖定 6 個套件之相容版本區間；<code>start.bat</code> 自動檢查並安裝缺失套件，確保助教與使用者無須 GPU 也能於本機快速啟動展示。</li>
+    </ul>
+
+    <h2>十、結論與未來展望</h2>
+    <p>
+      本專題成功建構一套兼具<strong>高準確率、惡劣環境抗干擾能力與完整互動介面</strong>的水果新鮮度偵測系統。透過嚴謹的資料去重防洩漏、針對性退化資料增強（雜訊 mAP50 由 0.054 提升至 0.906）以及基於誤差分析的 NMS 網格調參（整體 F1 由 0.804 提升至 0.872），系統在靜態照片、批次品管與動態影片情境下皆展現穩定表現。未來可進一步擴充更多熱帶水果品項、整合輕量化 ONNX／TensorRT 邊緣端推論加速，並導入細粒度表皮瑕疵分割（Instance Segmentation）以精確量化腐爛面積比例。
+    </p>
+    <div class="page-num">第 5 頁 / 共 5 頁</div>
+  </section>
+</body>
+</html>

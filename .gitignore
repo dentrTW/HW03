@@ -10,3 +10,6 @@ runs/
 *.pt
 !weights/yolov8s.pt
 !weights/yolov8s_robust.pt
+
+# 繳交用打包檔不進版控
+HW03_submission.zip

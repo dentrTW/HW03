@@ -154,4 +154,7 @@ python plot_results.py
 | `weights/` | 訓練好的模型權重 |
 | `examples/` | 範例照片，取自上述 Roboflow 資料集（CC BY 4.0） |
 | `results/` | 訓練紀錄、測試數據、NMS 調參紀錄與錯誤案例對比圖 |
+| `docs/HW03_期末專題報告.html` | 5 頁 A4 排版期末報告（填完學號姓名與影片連結即可列印另存 PDF） |
+| `docs/影片片頭組員名單.html` | 展示影片片頭用全體組員學號姓名畫面（搭配 `docs/展示影片腳本.md`） |
+| `package_submission.py` | 一鍵打包 LabTube 繳交用 ZIP（自動排除權重檔，確保小於 30 MB） |
 | `tests/test_core.py` | 自動化單元測試（執行：`python -m unittest discover -s tests -v`） |
