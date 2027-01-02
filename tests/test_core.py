@@ -16,7 +16,7 @@ import numpy as np
 import app
 import plot_results
 import prepare_data
-from image_ops import add_noise, blur, darken
+from image_ops import add_noise, blur, darken, imread_unicode, imwrite_unicode
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = sorted((ROOT / "examples").glob("*.jpg"))
@@ -44,6 +44,16 @@ class TestImageOps(unittest.TestCase):
         out2 = add_noise(self.img, 50, np.random.default_rng(42))
         self.assertTrue(np.array_equal(out1, out2))
         self.assertEqual(out1.dtype, np.uint8)
+
+    def test_unicode_image_read_write_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cn_path = Path(tmpdir) / "中文目錄" / "水果測試.png"
+            ok = imwrite_unicode(cn_path, self.img)
+            self.assertTrue(ok)
+            self.assertTrue(cn_path.exists())
+            loaded = imread_unicode(cn_path)
+            self.assertIsNotNone(loaded)
+            self.assertTrue(np.array_equal(loaded, self.img))
 
 
 class TestAppHelpers(unittest.TestCase):
@@ -145,6 +155,21 @@ class TestAppHelpers(unittest.TestCase):
         self.assertIsInstance(fc_gal, list)
         self.assertIsInstance(fc_rows, list)
 
+    def test_preset_params_and_batch_chart(self):
+        self.assertEqual(app.get_preset_params("balanced"), (0.45, 0.45))
+        self.assertEqual(app.get_preset_params("high_recall"), (0.25, 0.70))
+        best_conf, best_iou = app.get_preset_params("best_f1")
+        self.assertTrue(0.05 <= best_conf <= 0.95)
+        self.assertTrue(0.10 <= best_iou <= 0.90)
+
+        self.assertIsNone(app.build_batch_chart([]))
+        fig = app.build_batch_chart([
+            ["a.jpg", "#1", "新鮮蘋果", "新鮮", "0.95", "10.0"],
+            ["b.jpg", "#1", "腐爛香蕉", "腐爛", "0.88", "10.0"],
+        ])
+        self.assertIsNotNone(fig)
+        plt.close(fig)
+
 
 class TestDataAndEvalUtils(unittest.TestCase):
     def test_prepare_data_read_boxes_bbox_and_polygon(self):
@@ -206,6 +231,44 @@ class TestEndToEndInference(unittest.TestCase):
         self.assertIsNotNone(out_img)
         self.assertGreaterEqual(len(table), 1)
         self.assertIn("品管判定", summary)
+
+        out_img2, _, _, payload = app.detect_with_json(self.sample_rgb, app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0)
+        self.assertIsNotNone(out_img2)
+        self.assertEqual(payload["condition"], "原圖")
+        self.assertEqual(payload["counts"]["total"], len(payload["detections"]))
+
+    def test_detect_video_and_empty_input(self):
+        v_none, msg_none, fig_none = app.detect_video(None, app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0)
+        self.assertIsNone(v_none)
+        self.assertIsNone(fig_none)
+        self.assertIn("請先上傳影片", msg_none)
+
+        out_video = None
+        fig = None
+        with tempfile.TemporaryDirectory() as tmpdir:
+            src_video = Path(tmpdir) / "sample.mp4"
+            frame_bgr = app.imread_unicode(EXAMPLES[0])
+            assert frame_bgr is not None
+            h, w = frame_bgr.shape[:2]
+            writer = cv2.VideoWriter(str(src_video), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (w, h))
+            for _ in range(4):
+                writer.write(frame_bgr)
+            writer.release()
+
+            try:
+                out_video, summary, fig = app.detect_video(
+                    str(src_video), app.ROBUST_KEY, "原圖", 0.45, 0.45, 1.0, frame_stride=2, max_frames=10
+                )
+                self.assertIsNotNone(out_video)
+                self.assertTrue(Path(out_video).exists())
+                self.assertIn("影片偵測完成", summary)
+                self.assertIn("共處理 4 幀", summary)
+                self.assertIsNotNone(fig)
+            finally:
+                if fig is not None:
+                    plt.close(fig)
+                if out_video is not None:
+                    Path(out_video).unlink(missing_ok=True)
 
     def test_compare_models(self):
         res = app.compare_models(self.sample_rgb, "雜訊", 0.45, 0.45, 1.0)

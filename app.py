@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 import torch
 from ultralytics import YOLO
 
-from image_ops import add_noise, blur, darken
+from image_ops import add_noise, blur, darken, imread_unicode
 
 plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
@@ -48,17 +48,6 @@ NAMES = {
 }
 GREEN, RED = (40, 160, 40), (40, 40, 210)  # OpenCV 的顏色順序是 BGR
 EXAMPLE_IMAGES = [str(p) for p in sorted((HERE / "examples").glob("*.jpg"))]
-
-
-def imread_unicode(path: str | Path) -> np.ndarray | None:
-    """安全讀取影像，支援 Windows 含中文字元之路徑。"""
-    file_path = Path(path)
-    if not file_path.exists():
-        return None
-    data = np.fromfile(str(file_path), dtype=np.uint8)
-    if data.size == 0:
-        return None
-    return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
 def _load_cjk_font(size: int = 18):
@@ -212,6 +201,48 @@ def detect(photo, model_name, condition, conf, iou, intensity):
     return annotated_rgb, summary, table
 
 
+def detect_with_json(photo, model_name, condition, conf, iou, intensity):
+    """單張偵測並附帶結構化 JSON（座標、類別、信心分數與設定參數），方便串接下游系統。"""
+    if photo is None:
+        return None, "請先上傳圖片或點選下方範例圖片", [], {}
+    img = change_photo(resize(to_bgr(photo)), condition, intensity)
+    annotated_rgb, boxes, elapsed_ms = run_inference(img, model_name, conf, iou)
+    summary, table = format_result(boxes, elapsed_ms)
+    fresh = sum(name.startswith("fresh") for _, name, _, _ in boxes)
+    payload = {
+        "model": model_name,
+        "condition": condition,
+        "intensity": round(float(intensity), 2),
+        "conf_threshold": round(float(conf), 2),
+        "iou_threshold": round(float(iou), 2),
+        "elapsed_ms": round(elapsed_ms, 1),
+        "counts": {"total": len(boxes), "fresh": fresh, "rotten": len(boxes) - fresh},
+        "detections": [
+            {
+                "id": idx,
+                "class_en": name,
+                "class_zh": NAMES.get(name, name),
+                "status": "fresh" if name.startswith("fresh") else "rotten",
+                "confidence": round(score, 4),
+                "bbox_xyxy": coords,
+            }
+            for idx, name, score, coords in boxes
+        ],
+    }
+    return annotated_rgb, summary, table, payload
+
+
+def get_preset_params(preset_key: str) -> tuple[float, float]:
+    """回傳預設 (conf, iou) 參數組合；best_f1 會動態讀取網格調參結果。"""
+    if preset_key == "best_f1":
+        grid = _read_json("results/nms_grid_results.json")
+        best = grid.get("best_overall") or {}
+        return float(best.get("conf", 0.55)), float(best.get("nms_iou", 0.55))
+    if preset_key == "high_recall":
+        return 0.25, 0.70
+    return 0.45, 0.45
+
+
 def compare_models(photo, condition, conf, iou, intensity):
     """並排比較「加強版」與「一般版」在同一張圖、相同退化條件下的結果。"""
     if photo is None:
@@ -336,6 +367,151 @@ def batch_detect(files, model_name, condition, conf, iou, intensity):
         writer.writerows(rows)
 
     return summary, gallery_items, rows, str(csv_file)
+
+
+def build_batch_chart(rows: list[list[str]]):
+    """將批次檢測結果依蘋果／香蕉／柳橙繪製新鮮 vs 腐爛統計長條圖。"""
+    fruits = ["蘋果", "香蕉", "柳橙"]
+    fresh_counts = [0, 0, 0]
+    rotten_counts = [0, 0, 0]
+    for row in rows:
+        if len(row) < 4:
+            continue
+        cls_zh, status = row[2], row[3]
+        for idx, fruit in enumerate(fruits):
+            if fruit in cls_zh:
+                if status == "新鮮":
+                    fresh_counts[idx] += 1
+                elif status == "腐爛":
+                    rotten_counts[idx] += 1
+
+    if sum(fresh_counts) + sum(rotten_counts) == 0:
+        return None
+
+    x = np.arange(len(fruits))
+    width = 0.34
+    fig, ax = plt.subplots(figsize=(6.4, 3.2))
+    b1 = ax.bar(x - width / 2, fresh_counts, width, label="新鮮", color="#10B981")
+    b2 = ax.bar(x + width / 2, rotten_counts, width, label="腐爛", color="#EF4444")
+    ax.bar_label(b1, padding=2, fontsize=9)
+    ax.bar_label(b2, padding=2, fontsize=9)
+    ax.set_xticks(x, fruits)
+    ax.set_ylabel("偵測數量")
+    ax.set_title("批次檢測各水果新鮮／腐爛分布")
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    return fig
+
+
+def batch_detect_with_chart(files, model_name, condition, conf, iou, intensity):
+    """批次檢測並額外回傳各水果新鮮／腐爛分布圖。"""
+    summary, gallery_items, rows, csv_path = batch_detect(files, model_name, condition, conf, iou, intensity)
+    chart = build_batch_chart(rows)
+    return summary, gallery_items, rows, csv_path, chart
+
+
+def detect_video(
+    video_path,
+    model_name: str,
+    condition: str,
+    conf: float,
+    iou: float,
+    intensity: float,
+    frame_stride: int = 3,
+    max_frames: int = 300,
+):
+    """逐幀（支援抽幀加速）偵測影片中的水果新鮮度，輸出標註影片與時間軸趨勢圖。"""
+    if not video_path:
+        return None, "請先上傳影片檔案（MP4 / AVI / MOV）。", None
+
+    src_path = video_path if isinstance(video_path, str) else getattr(video_path, "name", "")
+    cap = cv2.VideoCapture(str(src_path))
+    if not cap.isOpened():
+        return None, "無法開啟影片檔案，請確認格式為 MP4、AVI 或 MOV。", None
+
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    if not fps or fps <= 0 or fps > 120:
+        fps = 24.0
+    stride = max(1, int(frame_stride))
+    limit = max(1, int(max_frames))
+
+    out_path = Path(tempfile.gettempdir()) / f"fruit_video_{int(time.time())}_{uuid.uuid4().hex[:8]}.mp4"
+    writer = None
+    last_boxes: list[tuple[int, str, float, list[int]]] = []
+    times_sec: list[float] = []
+    fresh_series: list[int] = []
+    rotten_series: list[int] = []
+    total_infer_ms = 0.0
+    infer_count = 0
+    frame_idx = 0
+
+    try:
+        while frame_idx < limit:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            resized = resize(frame)
+            processed = change_photo(resized, condition, intensity)
+
+            if writer is None:
+                h, w = processed.shape[:2]
+                fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+                writer = cv2.VideoWriter(str(out_path), fourcc, fps, (w, h))
+
+            if frame_idx % stride == 0:
+                t0 = time.perf_counter()
+                result = get_model(model_name).predict(
+                    processed, conf=conf, iou=iou, imgsz=640, verbose=False
+                )[0]
+                total_infer_ms += (time.perf_counter() - t0) * 1000
+                infer_count += 1
+                raw_boxes = [
+                    (result.names[int(b.cls)], float(b.conf), [int(v) for v in b.xyxy[0]])
+                    for b in result.boxes
+                ]
+                raw_boxes.sort(key=lambda item: item[1], reverse=True)
+                last_boxes = [(i + 1, n, s, c) for i, (n, s, c) in enumerate(raw_boxes)]
+
+                fresh = sum(n.startswith("fresh") for _, n, _, _ in last_boxes)
+                rotten = len(last_boxes) - fresh
+                times_sec.append(frame_idx / fps)
+                fresh_series.append(fresh)
+                rotten_series.append(rotten)
+
+            annotated_bgr = draw(processed, last_boxes)
+            writer.write(annotated_bgr)
+            frame_idx += 1
+    finally:
+        cap.release()
+        if writer is not None:
+            writer.release()
+
+    if frame_idx == 0 or not out_path.exists():
+        return None, "影片中沒有可讀取的影格。", None
+
+    avg_fresh = float(np.mean(fresh_series)) if fresh_series else 0.0
+    avg_rotten = float(np.mean(rotten_series)) if rotten_series else 0.0
+    max_rotten = max(rotten_series) if rotten_series else 0
+    avg_ms = (total_infer_ms / infer_count) if infer_count else 0.0
+    clipped_note = f"（已達單次上限 {limit} 幀）" if frame_idx >= limit else ""
+
+    summary = (
+        f"### 影片偵測完成：共處理 {frame_idx} 幀{clipped_note}（每隔 {stride} 幀推論一次，共推論 {infer_count} 次）\n"
+        f"- **平均每幀**：新鮮 {avg_fresh:.1f} 個｜腐爛 {avg_rotten:.1f} 個（單幀最多腐爛：{max_rotten} 個）\n"
+        f"- **平均單幀推論耗時**：{avg_ms:.1f} ms（模擬條件：`{condition}`｜模型：{model_name}）"
+    )
+
+    fig, ax = plt.subplots(figsize=(8.0, 3.2))
+    ax.plot(times_sec, fresh_series, marker="o", linewidth=2, color="#10B981", label="新鮮水果數")
+    ax.plot(times_sec, rotten_series, marker="s", linewidth=2, color="#EF4444", label="腐爛水果數")
+    ax.set_title("影片時間軸：新鮮與腐爛水果數量變化")
+    ax.set_xlabel("時間（秒）")
+    ax.set_ylabel("偵測數量")
+    ax.grid(True, alpha=0.3)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    return str(out_path), summary, fig
 
 
 def _read_json(rel_path: str) -> dict:
@@ -665,6 +841,10 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
                     model_name = gr.Radio(list(MODEL_SPECS), value=ROBUST_KEY, label="選擇模型")
                     condition = gr.Radio(ALL_CONDITIONS, value="原圖", label="模擬拍照條件")
                     conf = gr.Slider(0.05, 0.95, value=0.45, step=0.05, label="信心分數門檻（越高越嚴格）")
+                    with gr.Row():
+                        preset_balanced = gr.Button("預設均衡 (0.45/0.45)", size="sm")
+                        preset_best_f1 = gr.Button("網格最佳 F1 (0.55/0.55)", size="sm")
+                        preset_high_recall = gr.Button("高召回檢視 (0.25/0.70)", size="sm")
                     with gr.Accordion("進階參數（IoU 與退化強度）", open=False):
                         iou = gr.Slider(0.10, 0.90, value=0.45, step=0.05, label="NMS IoU 門檻（調低可減少香蕉重疊重複框）")
                         intensity = gr.Slider(0.50, 1.50, value=1.00, step=0.25, label="退化強度倍率（1.0 = 標準測試強度）")
@@ -677,17 +857,37 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
                         label="每個水果的結果（依信心分數由高到低）",
                         interactive=False,
                     )
+                    with gr.Accordion("結構化 JSON 輸出（座標、類別與參數）", open=False):
+                        json_output = gr.JSON(label="推論結果 JSON")
             if EXAMPLE_IMAGES:
                 gr.Examples(EXAMPLE_IMAGES, inputs=photo, label="範例照片")
 
             single_inputs = [photo, model_name, condition, conf, iou, intensity]
-            single_outputs = [output, summary, table]
-            photo.change(detect, single_inputs, single_outputs)
-            model_name.change(detect, single_inputs, single_outputs)
-            condition.change(detect, single_inputs, single_outputs)
-            conf.release(detect, single_inputs, single_outputs)
-            iou.release(detect, single_inputs, single_outputs)
-            intensity.release(detect, single_inputs, single_outputs)
+            single_outputs = [output, summary, table, json_output]
+            photo.change(detect_with_json, single_inputs, single_outputs)
+            model_name.change(detect_with_json, single_inputs, single_outputs)
+            condition.change(detect_with_json, single_inputs, single_outputs)
+            conf.release(detect_with_json, single_inputs, single_outputs)
+            iou.release(detect_with_json, single_inputs, single_outputs)
+            intensity.release(detect_with_json, single_inputs, single_outputs)
+
+            def _apply_preset(preset_key, cur_photo, cur_model, cur_cond, cur_intensity):
+                c_val, i_val = get_preset_params(preset_key)
+                out_img, out_sum, out_tab, out_json = detect_with_json(
+                    cur_photo, cur_model, cur_cond, c_val, i_val, cur_intensity
+                )
+                return c_val, i_val, out_img, out_sum, out_tab, out_json
+
+            for btn, p_key in (
+                (preset_balanced, "balanced"),
+                (preset_best_f1, "best_f1"),
+                (preset_high_recall, "high_recall"),
+            ):
+                btn.click(
+                    lambda ph, m, c, inten, k=p_key: _apply_preset(k, ph, m, c, inten),
+                    inputs=[photo, model_name, condition, intensity],
+                    outputs=[conf, iou, output, summary, table, json_output],
+                )
 
         # ---------- 分頁 2：模型並排比較 & 四條件壓力測試 ----------
         with gr.Tab("模型並排比較（加強版 vs 一般版）"):
@@ -757,7 +957,7 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
 
         # ---------- 分頁 3：批次檢測與報表 ----------
         with gr.Tab("批次檢測與報表"):
-            gr.Markdown("一次上傳多張水果照片，統計整體新鮮率／腐爛率，並匯出 CSV 品管報表（完整支援中文檔名）。")
+            gr.Markdown("一次上傳多張水果照片，統計整體新鮮率／腐爛率與各水果分布，並匯出 CSV 品管報表（完整支援中文檔名）。")
             with gr.Row():
                 with gr.Column(scale=1):
                     batch_files = gr.File(label="上傳多張圖片（JPG / PNG）", file_count="multiple", file_types=["image"])
@@ -766,20 +966,55 @@ with gr.Blocks(title="水果新鮮度偵測系統", analytics_enabled=False) as 
                     batch_conf = gr.Slider(0.05, 0.95, value=0.45, step=0.05, label="信心分數門檻")
                     batch_iou = gr.Slider(0.10, 0.90, value=0.45, step=0.05, label="NMS IoU 門檻")
                     batch_intensity = gr.Slider(0.50, 1.50, value=1.00, step=0.25, label="退化強度倍率")
-                    batch_btn = gr.Button("開始批次檢測", variant="primary")
+                    with gr.Row():
+                        batch_btn = gr.Button("開始批次檢測", variant="primary")
+                        batch_demo_btn = gr.Button("一鍵測試內建範例圖")
                 with gr.Column(scale=2):
-                    batch_summary = gr.Markdown("上傳圖片後點擊「開始批次檢測」。")
-                    batch_gallery = gr.Gallery(label="檢測結果總覽", columns=3, height=340)
+                    batch_summary = gr.Markdown("上傳圖片後點擊「開始批次檢測」，或直接按「一鍵測試內建範例圖」。")
+                    batch_gallery = gr.Gallery(label="檢測結果總覽", columns=3, height=320)
+                    batch_chart = gr.Plot(label="各水果新鮮／腐爛分布")
                     batch_csv = gr.File(label="下載 CSV 報表")
             batch_table = gr.Dataframe(
                 headers=["檔案名稱", "編號", "類別", "狀態", "信心分數", "單張耗時(ms)"],
                 label="逐張明細",
                 interactive=False,
             )
+            batch_outputs = [batch_summary, batch_gallery, batch_table, batch_csv, batch_chart]
             batch_btn.click(
-                batch_detect,
+                batch_detect_with_chart,
                 inputs=[batch_files, batch_model, batch_condition, batch_conf, batch_iou, batch_intensity],
-                outputs=[batch_summary, batch_gallery, batch_table, batch_csv],
+                outputs=batch_outputs,
+            )
+            batch_demo_btn.click(
+                lambda m, c, cf, io, inten: batch_detect_with_chart(EXAMPLE_IMAGES, m, c, cf, io, inten),
+                inputs=[batch_model, batch_condition, batch_conf, batch_iou, batch_intensity],
+                outputs=batch_outputs,
+            )
+
+        # ---------- 分頁 4：影片偵測與統計 ----------
+        with gr.Tab("影片偵測與統計"):
+            gr.Markdown(
+                "上傳水果影片（MP4 / AVI / MOV），系統會逐幀（可設定抽幀加速）標註新鮮／腐爛水果，"
+                "並繪製時間軸新鮮度變化曲線（單次最多處理 300 幀，確保 CPU 環境流暢）。"
+            )
+            with gr.Row():
+                with gr.Column(scale=1):
+                    vid_input = gr.Video(label="上傳測試影片")
+                    vid_model = gr.Radio(list(MODEL_SPECS), value=ROBUST_KEY, label="選擇模型")
+                    vid_condition = gr.Radio(ALL_CONDITIONS, value="原圖", label="模擬拍照條件")
+                    vid_conf = gr.Slider(0.05, 0.95, value=0.45, step=0.05, label="信心分數門檻")
+                    vid_iou = gr.Slider(0.10, 0.90, value=0.45, step=0.05, label="NMS IoU 門檻")
+                    vid_intensity = gr.Slider(0.50, 1.50, value=1.00, step=0.25, label="退化強度倍率")
+                    vid_stride = gr.Slider(1, 10, value=3, step=1, label="抽幀間隔（每 N 幀推論一次，越大越快）")
+                    vid_btn = gr.Button("開始影片偵測", variant="primary")
+                with gr.Column(scale=2):
+                    vid_summary = gr.Markdown("上傳影片後點擊「開始影片偵測」。")
+                    vid_output = gr.Video(label="標註完成影片")
+                    vid_plot = gr.Plot(label="時間軸新鮮／腐爛數量變化")
+            vid_btn.click(
+                detect_video,
+                inputs=[vid_input, vid_model, vid_condition, vid_conf, vid_iou, vid_intensity, vid_stride],
+                outputs=[vid_output, vid_summary, vid_plot],
             )
 
         # ---------- 分頁 4：模型差異、實驗數據與錯誤案例分析 ----------

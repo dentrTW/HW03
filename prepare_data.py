@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from image_ops import add_noise, blur, darken
+from image_ops import add_noise, blur, darken, imread_unicode, imwrite_unicode
 
 NAMES = ["fresh_apple", "fresh_banana", "fresh_orange",
          "rotten_apple", "rotten_banana", "rotten_orange"]
@@ -65,7 +65,9 @@ def main():
             if not boxes:
                 no_box += 1
                 continue
-            img = cv2.imread(str(f))
+            img = imread_unicode(f)
+            if img is None:
+                continue
             # 檔名 .rf. 前面相同，代表來自同一張原圖
             items.append({"group": f.name.split(".rf.")[0], "img": img,
                           "boxes": boxes, "thumb": thumbnail(img)})
@@ -85,8 +87,8 @@ def main():
     def save(folder, split, name, img, boxes):
         for kind in ("images", "labels"):
             (folder / kind / split).mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(folder / "images" / split / f"{name}.jpg"), img,
-                    [cv2.IMWRITE_JPEG_QUALITY, 95])
+        imwrite_unicode(folder / "images" / split / f"{name}.jpg", img,
+                        [cv2.IMWRITE_JPEG_QUALITY, 95])
         text = "".join(f"{b[0]} " + " ".join(f"{x:.6f}" for x in b[1:]) + "\n" for b in boxes)
         (folder / "labels" / split / f"{name}.txt").write_text(text)
 
